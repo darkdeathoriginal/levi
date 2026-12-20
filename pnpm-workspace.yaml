@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# None of these need their install script for what Levi uses.
+allowBuilds:
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false

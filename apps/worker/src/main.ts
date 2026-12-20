@@ -1,0 +1,96 @@
+import { claimDeployment, connect, recoverInterrupted, runMigrations, WAKE_CHANNEL } from '@levi/db';
+import { EventEmitter, once } from 'node:events';
+import { rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { ensureBuilder } from './build.ts';
+import { loadConfig } from './config.ts';
+import { Containers } from './containers.ts';
+import { Control } from './control.ts';
+import { deploy } from './deploy.ts';
+
+const READY_FILE = '/tmp/levi-worker-ready';
+const WORKER_LOCK = 7_235_001;
+const RECONCILE_MS = 60_000;
+
+const config = loadConfig();
+const shutdown = new AbortController();
+const { signal } = shutdown;
+const wake = new EventEmitter().setMaxListeners(0);
+const { db, pool } = connect(config.databaseUrl);
+
+await rm(READY_FILE, { force: true });
+
+// One connection holds the lock for as long as this worker lives, so two workers never act at once.
+const session = await pool.connect();
+session.on('error', (error) => {
+  console.error('Lost the database session; stopping so that another start can take over:', error.message);
+  process.exit(1);
+});
+for (let waiting = false; ; waiting = true) {
+  const { rows } = await session.query<{ locked: boolean }>('select pg_try_advisory_lock($1) as locked', [WORKER_LOCK]);
+  if (rows[0]?.locked) break;
+  if (!waiting) console.log('Another worker is active; waiting for it to stop');
+  await sleep(1_000);
+}
+session.on('notification', () => wake.emit('wake'));
+await session.query(`listen ${WAKE_CHANNEL}`);
+
+await runMigrations(db);
+await rm(path.join(config.workDir, 'jobs'), { recursive: true, force: true });
+for (const d of await recoverInterrupted(db, config.maxAttempts)) console.log(`Deployment ${d.id} was interrupted while ${d.state}`);
+
+const containers = new Containers(config);
+const control = new Control(config, db, containers, signal);
+
+/** Resolves when there may be something to do, or after a while in case a wake-up was missed. */
+async function idle(ms: number): Promise<void> {
+  const timer = new AbortController();
+  const stop = AbortSignal.any([timer.signal, signal]);
+  await Promise.race([once(wake, 'wake', { signal: stop }), sleep(ms, undefined, { signal: stop })]).catch(() => undefined);
+  timer.abort();
+}
+
+async function keepRunning(name: string, step: () => Promise<void>): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      await step();
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(`${name}:`, error);
+      await idle(5_000);
+    }
+  }
+}
+
+const reconciling = keepRunning('Reconcile', async () => {
+  // Start listening first: a wake-up that arrives during the run must not be lost.
+  const next = idle(RECONCILE_MS);
+  await control.reconcile();
+  await next;
+});
+
+await ensureBuilder(config, signal);
+const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
+  keepRunning(`Build slot ${slot + 1}`, async () => {
+    const next = idle(10_000);
+    const job = await claimDeployment(db);
+    if (job) await deploy({ config, db, containers, control, signal }, job.project, job.deployment);
+    else await next;
+  }),
+);
+
+for (const name of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(name, () => {
+    console.log('Stopping; apps keep running');
+    shutdown.abort(new Error('The worker is stopping'));
+  });
+}
+
+await writeFile(READY_FILE, '');
+console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
+
+await Promise.all([reconciling, ...builders]);
+session.release(true);
+await pool.end();
+process.exit(0);

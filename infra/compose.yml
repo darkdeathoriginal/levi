@@ -1,0 +1,75 @@
+name: levi
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: levi
+      POSTGRES_DB: levi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run "node infra/init.ts" first}
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [control]
+    healthcheck:
+      test: [CMD, pg_isready, -U, levi, -h, 127.0.0.1]
+      interval: 2s
+      retries: 30
+
+  traefik:
+    image: traefik:v3.6
+    restart: unless-stopped
+    command:
+      - --entryPoints.web.address=:80
+      - --providers.file.directory=/routes
+      - --providers.file.watch=true
+      - --providers.providersThrottleDuration=200ms
+      - --global.sendAnonymousUsage=false
+      - --global.checkNewVersion=false
+    ports: ["127.0.0.1:${LEVI_HTTP_PORT:-8080}:80"]
+    volumes: [routes:/routes:ro]
+    # The only service on both networks. Apps cannot reach anything on "control".
+    networks: [control, apps]
+
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    depends_on:
+      postgres: { condition: service_healthy }
+      traefik: { condition: service_started }
+    environment:
+      LEVI_DATABASE_URL: postgres://levi:${POSTGRES_PASSWORD}@postgres:5432/levi
+      LEVI_MASTER_KEY_FILE: /run/secrets/master_key
+      LEVI_APPS_DOMAIN: ${LEVI_APPS_DOMAIN:-localhost}
+      LEVI_APPS_NETWORK: levi_apps
+      LEVI_PROXY_URL: http://traefik
+      LEVI_ROUTES_DIR: /routes
+      LEVI_WORK_DIR: /work
+      LEVI_BUILD_SLOTS: ${LEVI_BUILD_SLOTS:-1}
+      LEVI_BUILD_MEMORY_MB: ${LEVI_BUILD_MEMORY_MB:-4096}
+    secrets: [master_key]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - routes:/routes
+      - work:/work
+    networks: [control]
+    healthcheck:
+      test: [CMD, test, -f, /tmp/levi-worker-ready]
+      interval: 2s
+      retries: 90
+
+networks:
+  control: { name: levi_control }
+  apps: { name: levi_apps }
+
+volumes:
+  postgres:
+  routes:
+  work:
+
+secrets:
+  master_key:
+    file: ./secrets/master.key

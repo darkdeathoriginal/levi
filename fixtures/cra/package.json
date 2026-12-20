@@ -1,0 +1,21 @@
+{
+  "name": "cra",
+  "private": true,
+  "scripts": {
+    "build": "react-scripts build"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-scripts": "5.0.1"
+  },
+  "browserslist": [
+    ">0.2%",
+    "not dead"
+  ],
+  "eslintConfig": {
+    "extends": [
+      "react-app"
+    ]
+  }
+}

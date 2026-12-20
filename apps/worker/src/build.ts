@@ -1,0 +1,170 @@
+import {
+  assertBranch,
+  assertRepoUrl,
+  type BuildPlan,
+  detectBuild,
+  DOCKERIGNORE,
+  type EnvVars,
+  imageTag,
+  renderDockerfile,
+  type RepoFiles,
+  type RuntimeKind,
+  SUPPORT_DIR,
+  SUPPORT_FILES,
+  toShellExports,
+} from '@levi/core';
+import type { Deployment, Project } from '@levi/db';
+import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { buildOutputFilter, describeBuildError } from './build-log.ts';
+import type { Config } from './config.ts';
+import { exec } from './exec.ts';
+
+const BUILDER = 'levi';
+const CACHE_LIMIT = '15GB';
+
+/** Levi has its own BuildKit container, so builds have a memory limit and a separate cache. */
+export async function ensureBuilder(config: Config, signal: AbortSignal): Promise<void> {
+  const options = { signal, timeoutMs: 180_000 };
+  try {
+    await exec('docker', ['buildx', 'inspect', BUILDER, '--bootstrap'], options);
+    return;
+  } catch {
+    signal.throwIfAborted();
+  }
+  const settings = path.join(config.workDir, 'buildkitd.toml');
+  await writeFile(settings, `[worker.oci]\n  gc = true\n  maxUsedSpace = "${CACHE_LIMIT}"\n`);
+  const memory = `${config.buildMemoryMb}m`;
+  await exec(
+    'docker',
+    [
+      ...['buildx', 'create', '--name', BUILDER, '--driver', 'docker-container', '--buildkitd-config', settings],
+      ...['--driver-opt', `memory=${memory}`, '--driver-opt', `memory-swap=${memory}`, '--bootstrap'],
+    ],
+    options,
+  );
+}
+
+export interface Checkout {
+  dir: string;
+  commitSha: string;
+  commitMessage: string;
+}
+
+function describeFetchError(message: string, branch: string): string {
+  // Git asks for a login when a repository is missing, so that private names stay hidden.
+  if (message.includes('could not read Username')) return 'The repository does not exist, or it is private';
+  if (message.includes("couldn't find remote ref")) return `The repository has no branch "${branch}"`;
+  return message;
+}
+
+/** Fetches one commit into a new folder. */
+export async function checkout(
+  config: Config,
+  project: Project,
+  deployment: Deployment,
+  dir: string,
+  signal: AbortSignal,
+): Promise<Checkout> {
+  assertRepoUrl(project.repoUrl, config.allowFileRepos);
+  assertBranch(deployment.branch);
+  const git = (...args: string[]) => exec('git', ['-C', dir, ...args], { signal, timeoutMs: 300_000 });
+  await mkdir(dir, { recursive: true });
+  await git('init', '--quiet');
+  const ref = deployment.commitSha ?? `refs/heads/${deployment.branch}`;
+  try {
+    await git('fetch', '--quiet', '--depth', '1', '--no-tags', '--', project.repoUrl, ref);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new Error(describeFetchError((error as Error).message, deployment.branch));
+  }
+  await git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+  const [commitSha, commitMessage] = (await git('log', '-1', '--format=%H%n%s')).split('\n');
+  return { dir, commitSha: commitSha!, commitMessage: commitMessage ?? '' };
+}
+
+/** Reads files of a checkout, and refuses symlinks that point outside it. */
+export function repoFiles(dir: string): RepoFiles {
+  const root = realpathSync(dir);
+  const resolve = (file: string) => {
+    const full = path.join(root, file);
+    if (!existsSync(full)) return undefined;
+    const real = realpathSync(full);
+    return real.startsWith(root + path.sep) ? real : undefined;
+  };
+  return {
+    exists: (file) => resolve(file) !== undefined,
+    read: (file) => {
+      const full = resolve(file);
+      return full === undefined ? undefined : readFileSync(full, 'utf8');
+    },
+  };
+}
+
+export interface BuildInput {
+  config: Config;
+  project: Project;
+  deployment: Deployment;
+  env: EnvVars;
+  /** A private folder for this deployment. The checkout is in its "source" folder. */
+  jobDir: string;
+  sourceDir: string;
+  signal: AbortSignal;
+  log: (line: string) => void;
+}
+
+export interface BuildResult {
+  image: string;
+  kind: RuntimeKind;
+  plan: BuildPlan;
+}
+
+export async function buildImage(input: BuildInput): Promise<BuildResult> {
+  const { config, project, deployment, env, jobDir, sourceDir, signal, log } = input;
+  const plan = detectBuild(repoFiles(sourceDir), project);
+  log(`Detected ${plan.framework} with ${plan.packageManager}, Node ${plan.nodeMajor}`);
+
+  const support = path.join(sourceDir, SUPPORT_DIR);
+  await rm(support, { recursive: true, force: true });
+  await mkdir(support);
+  for (const [name, content] of Object.entries(SUPPORT_FILES)) await writeFile(path.join(support, name), content);
+
+  const dockerfile = path.join(jobDir, 'Dockerfile');
+  const secrets = path.join(jobDir, 'env');
+  const meta = path.join(jobDir, 'meta');
+  const exports = toShellExports(env);
+  const heapMb = Math.floor((config.buildMemoryMb / config.buildSlots) * 0.75);
+  await writeFile(dockerfile, renderDockerfile(plan, { projectId: project.id, heapMb }));
+  // BuildKit uses this file instead of any .dockerignore in the repository.
+  await writeFile(`${dockerfile}.dockerignore`, DOCKERIGNORE);
+  await writeFile(secrets, exports, { mode: 0o600 });
+
+  const build = async (args: string[], onLine?: (line: string) => void) => {
+    const common = [
+      ...['buildx', 'build', '--builder', BUILDER, '--progress', 'plain', '--provenance=false'],
+      ...['--file', dockerfile, '--secret', `id=env,src=${secrets}`],
+      // Secrets are not part of BuildKit's cache key. A keyed hash makes changed values count.
+      ...['--build-arg', `LEVI_ENV_HASH=${createHmac('sha256', config.masterKey).update(exports).digest('hex')}`],
+      ...['--build-arg', `LEVI_DEPLOYMENT_ID=${deployment.id}`],
+    ];
+    try {
+      await exec('docker', [...common, ...args, sourceDir], { signal, timeoutMs: config.buildTimeoutMs, onLine });
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new Error(describeBuildError((error as Error).message));
+    }
+  };
+
+  // The first run does the work and reports what came out; the second packs it from the cache.
+  const filter = buildOutputFilter({ install: plan.installCommand, build: plan.buildCommand }, log);
+  await build(['--target', 'meta', '--output', `type=local,dest=${meta}`], filter);
+  const kind = await readFile(path.join(meta, 'kind'), 'utf8');
+  if (kind !== 'server' && kind !== 'static') throw new Error(`Unexpected build result: ${kind}`);
+
+  log('Packing the image');
+  const image = imageTag(project.slug, deployment.id);
+  await build(['--target', kind, '--label', 'levi.managed=1', '--tag', image, '--load']);
+  return { image, kind, plan };
+}

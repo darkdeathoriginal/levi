@@ -1,0 +1,39 @@
+import { parseMasterKey } from '@levi/core';
+import { readFileSync } from 'node:fs';
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+function number(name: string, fallback: number): number {
+  const value = Number(process.env[name] || fallback);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number above 0`);
+  return value;
+}
+
+export function loadConfig() {
+  return {
+    databaseUrl: required('LEVI_DATABASE_URL'),
+    masterKey: parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8')),
+    /** Apps are served at <name>.<domain>. */
+    domain: required('LEVI_APPS_DOMAIN'),
+    routesDir: required('LEVI_ROUTES_DIR'),
+    workDir: required('LEVI_WORK_DIR'),
+    proxyUrl: new URL(required('LEVI_PROXY_URL')),
+    appsNetwork: required('LEVI_APPS_NETWORK'),
+    allowFileRepos: process.env.LEVI_ALLOW_FILE_REPOS === '1',
+    buildSlots: number('LEVI_BUILD_SLOTS', 1),
+    /** Limit for all builds together: it is set on the one BuildKit container. */
+    buildMemoryMb: number('LEVI_BUILD_MEMORY_MB', 4096),
+    buildTimeoutMs: number('LEVI_BUILD_TIMEOUT_SECONDS', 900) * 1000,
+    healthTimeoutMs: number('LEVI_HEALTH_TIMEOUT_SECONDS', 60) * 1000,
+    /** How long a replaced container keeps running so it can finish its open requests. */
+    drainMs: number('LEVI_DRAIN_SECONDS', 10) * 1000,
+    keepImages: number('LEVI_KEEP_IMAGES', 5),
+    maxAttempts: 3,
+  };
+}
+
+export type Config = ReturnType<typeof loadConfig>;

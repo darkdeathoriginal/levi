@@ -1,0 +1,70 @@
+import { createHash } from 'node:crypto';
+import { branchHost, containerName, deploymentHost, productionHost } from './naming.ts';
+import { wantedDeployments, type DeploymentRef } from './rules.ts';
+
+export const APP_PORT = 3000;
+
+export interface RoutedProject {
+  slug: string;
+  productionBranch: string;
+  productionDeploymentId: string | null;
+  deployments: readonly DeploymentRef[];
+}
+
+export interface RouteFile {
+  /** Changes whenever any route changes. */
+  revision: string;
+  /** A request for this host gets HTTP 418 from Traefik once this exact file is in use. */
+  probeHost: string;
+  content: string;
+}
+
+/** Every public hostname and the deployment behind it. Production names win if two ever collide. */
+export function hostnames(projects: readonly RoutedProject[], domain: string) {
+  const hosts = new Map<string, { deploymentId: string; production: boolean }>();
+  const add = (host: string, deploymentId: string, production: boolean) => {
+    if (!hosts.has(host)) hosts.set(host, { deploymentId, production });
+  };
+  const live = projects.map((p) => ({ ...p, wanted: wantedDeployments(p.deployments, p.productionDeploymentId) }));
+  for (const p of live) {
+    if (p.wanted.some((d) => d.id === p.productionDeploymentId)) {
+      add(productionHost(p.slug, domain), p.productionDeploymentId!, true);
+    }
+  }
+  for (const p of live) {
+    const newest = new Map<string, DeploymentRef>();
+    for (const d of p.wanted) {
+      add(deploymentHost(p.slug, d.id, domain), d.id, false);
+      newest.set(d.branch, d); // `wanted` is sorted oldest first
+    }
+    for (const [branch, d] of newest) add(branchHost(p.slug, branch, domain), d.id, false);
+  }
+  return hosts;
+}
+
+/** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
+export function renderRoutes(projects: readonly RoutedProject[], domain: string): RouteFile {
+  const routers: Record<string, unknown> = {};
+  const services: Record<string, unknown> = {};
+  for (const [host, { deploymentId, production }] of [...hostnames(projects, domain)].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const service = `app-${deploymentId}`;
+    routers[`host-${host.replaceAll('.', '-')}`] = {
+      rule: `Host(\`${host}\`)`,
+      entryPoints: ['web'],
+      service,
+      ...(production ? {} : { middlewares: ['noindex'] }),
+    };
+    services[service] = {
+      loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }] },
+    };
+  }
+  const revision = createHash('sha256').update(JSON.stringify([routers, services])).digest('hex').slice(0, 16);
+  const probeHost = `rev-${revision}.levi.invalid`;
+  routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: ['web'], service: 'noop@internal' };
+  const http = {
+    routers,
+    ...(Object.keys(services).length ? { services } : {}),
+    middlewares: { noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } } },
+  };
+  return { revision, probeHost, content: `${JSON.stringify({ http }, null, 2)}\n` };
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@levi/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": { "semver": "^7.7.0" },
+  "devDependencies": { "@types/semver": "^7.7.0" }
+}
