@@ -3,11 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   assertBranch,
+  assertForkBranch,
   assertProjectSlug,
   assertRepoUrl,
   decrypt,
   detectBuild,
   encrypt,
+  githubRepo,
   normalizeRootDir,
   parseMasterKey,
   type ProjectSettings,
@@ -98,6 +100,14 @@ describe('Dockerfile', () => {
     expect(file.split('\n').filter((l) => /^(USER root|RUN evil)/.test(l))).toEqual([]);
   });
 
+  it('shares no cache between forks and the project itself', () => {
+    const plan = detectBuild(repo({ 'package.json': next }), settings());
+    const caches = (isFork: boolean) =>
+      [...renderDockerfile(plan, { projectId: 'p1', heapMb: 1, isFork }).matchAll(/type=cache,id=([^,]+)/g)].map((m) => m[1]);
+    expect(caches(true).length).toBe(3);
+    expect(caches(true).filter((id) => caches(false).includes(id))).toEqual([]);
+  });
+
   it('uses the Next.js cache only for Next.js', () => {
     const render = (pkg: object) => renderDockerfile(detectBuild(repo({ 'package.json': pkg }), settings()), { projectId: 'p1', heapMb: 1 });
     expect(render(next)).toContain('id=levi-next-p1,target=/app/.next/cache');
@@ -159,6 +169,24 @@ describe('input checks', () => {
     }
   });
 
+  it('knows repositories of its GitHub server, and only those', () => {
+    const shop = { owner: 'you', name: 'my.shop' };
+    for (const u of ['https://github.com/you/my.shop', 'https://github.com/you/my.shop.git', 'https://github.com/you/my.shop/']) {
+      expect(githubRepo(u, 'https://github.com')).toEqual(shop);
+    }
+    for (const u of ['https://github.com.evil.test/you/shop', 'https://github.com/you', 'https://github.com/a/b/c', 'nonsense']) {
+      expect(githubRepo(u, 'https://github.com')).toBeUndefined();
+    }
+    expect(() => assertRepoUrl('http://git.corp:3000/a/b', { githubUrl: 'http://git.corp:3000' })).not.toThrow();
+    expect(() => assertRepoUrl('http://other.corp:3000/a/b', { githubUrl: 'http://git.corp:3000' })).toThrow();
+  });
+
+  it('names fork branches so that they cannot be a branch of the repository', () => {
+    expect(() => assertForkBranch('octocat:main')).not.toThrow();
+    expect(() => assertBranch('octocat:main')).toThrow();
+    for (const l of ['main', ':main', 'a b:main', 'octocat:--x']) expect(() => assertForkBranch(l), l).toThrow();
+  });
+
   it('keeps the root directory inside the repository', () => {
     expect(normalizeRootDir('./apps/web/')).toBe('apps/web');
     expect(normalizeRootDir('')).toBe('');
@@ -167,6 +195,6 @@ describe('input checks', () => {
 
   it('checks project names', () => {
     for (const s of ['a', 'shop', 'my-shop-2']) expect(() => assertProjectSlug(s)).not.toThrow();
-    for (const s of ['', '-a', 'a-', 'A', '1a', 'a.b', 'a-git-b', 'a'.repeat(41)]) expect(() => assertProjectSlug(s), s).toThrow();
+    for (const s of ['', '-a', 'a-', 'A', '1a', 'a.b', 'a-git-b', 'levi', 'a'.repeat(41)]) expect(() => assertProjectSlug(s), s).toThrow();
   });
 });

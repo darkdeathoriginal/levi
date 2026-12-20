@@ -1,0 +1,12 @@
+{
+  "name": "@levi/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@levi/db": "workspace:*",
+    "better-auth": "^1.7.31",
+    "drizzle-orm": "^0.45.4"
+  }
+}

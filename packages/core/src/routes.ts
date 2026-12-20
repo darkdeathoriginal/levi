@@ -43,9 +43,23 @@ export function hostnames(projects: readonly RoutedProject[], domain: string) {
 }
 
 /** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
-export function renderRoutes(projects: readonly RoutedProject[], domain: string): RouteFile {
-  const routers: Record<string, unknown> = {};
-  const services: Record<string, unknown> = {};
+export function renderRoutes(
+  projects: readonly RoutedProject[],
+  domain: string,
+  dashboard: { host: string; url: string },
+): RouteFile {
+  const routers: Record<string, unknown> = {
+    // A high priority, so no app can ever take the dashboard's address.
+    'levi-dashboard': {
+      rule: `Host(\`${dashboard.host}\`)`,
+      entryPoints: ['web'],
+      service: 'levi-dashboard',
+      priority: 10_000,
+    },
+  };
+  const services: Record<string, unknown> = {
+    'levi-dashboard': { loadBalancer: { servers: [{ url: dashboard.url }] } },
+  };
   for (const [host, { deploymentId, production }] of [...hostnames(projects, domain)].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const service = `app-${deploymentId}`;
     routers[`host-${host.replaceAll('.', '-')}`] = {
@@ -63,7 +77,7 @@ export function renderRoutes(projects: readonly RoutedProject[], domain: string)
   routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: ['web'], service: 'noop@internal' };
   const http = {
     routers,
-    ...(Object.keys(services).length ? { services } : {}),
+    services,
     middlewares: { noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } } },
   };
   return { revision, probeHost, content: `${JSON.stringify({ http }, null, 2)}\n` };

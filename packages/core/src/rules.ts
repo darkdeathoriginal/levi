@@ -1,7 +1,9 @@
-export const DEPLOYMENT_STATES = ['queued', 'building', 'starting', 'ready', 'failed', 'canceled'] as const;
+export const DEPLOYMENT_STATES = ['waiting', 'queued', 'building', 'starting', 'ready', 'failed', 'canceled'] as const;
 export type DeploymentState = (typeof DEPLOYMENT_STATES)[number];
 
 const NEXT: Record<DeploymentState, readonly DeploymentState[]> = {
+  // Code from a fork: someone has to approve it first.
+  waiting: ['queued', 'canceled'],
   queued: ['building', 'canceled'],
   // Back to queued: the worker stopped part-way and the deployment is tried again.
   building: ['starting', 'failed', 'canceled', 'queued'],
@@ -14,12 +16,17 @@ const NEXT: Record<DeploymentState, readonly DeploymentState[]> = {
 export const canTransition = (from: DeploymentState, to: DeploymentState) => NEXT[from].includes(to);
 export const isFinished = (state: DeploymentState) => NEXT[state].length === 0;
 
+/** Whether the state will change without anyone doing something. */
+export const isMoving = (state: DeploymentState) => !isFinished(state) && state !== 'waiting';
+
 export interface DeploymentRef {
   id: string;
   /** Increases with every deployment, so it orders them by creation. */
   number: number;
   branch: string;
   state: DeploymentState;
+  /** Set when its branch or pull request was closed. */
+  retiredAt: Date | null;
 }
 
 export interface ProjectRef {
@@ -43,11 +50,11 @@ export const pausesAutoPromote = (
   current: Pick<DeploymentRef, 'number'> | undefined,
 ) => current !== undefined && target.number < current.number;
 
-/** What should be running: production, plus the newest ready deployment of every branch. */
+/** What should be running: production, plus the newest ready deployment of every open branch. */
 export function wantedDeployments<T extends DeploymentRef>(deployments: readonly T[], productionId: string | null): T[] {
   const newest = new Map<string, T>();
   for (const d of deployments) {
-    if (d.state !== 'ready') continue;
+    if (d.state !== 'ready' || d.retiredAt) continue;
     const seen = newest.get(d.branch);
     if (!seen || d.number > seen.number) newest.set(d.branch, d);
   }
@@ -57,8 +64,17 @@ export function wantedDeployments<T extends DeploymentRef>(deployments: readonly
   return [...wanted].sort((a, b) => a.number - b.number);
 }
 
-/** Images worth keeping so a rollback is quick: the newest few, and anything that should be running. */
-export function imagesToKeep(deployments: readonly DeploymentRef[], productionId: string | null, keep: number): Set<string> {
-  const ready = deployments.filter((d) => d.state === 'ready').sort((a, b) => b.number - a.number);
+/**
+ * Images worth keeping: anything that should be running, and the newest few that can go live, so a
+ * rollback is quick. Previews do not count, or many of them would push out the versions to go back to.
+ */
+export function imagesToKeep(
+  deployments: readonly (DeploymentRef & { target: 'production' | 'preview' })[],
+  productionId: string | null,
+  keep: number,
+): Set<string> {
+  const ready = deployments
+    .filter((d) => d.state === 'ready' && d.target === 'production')
+    .sort((a, b) => b.number - a.number);
   return new Set([...ready.slice(0, keep), ...wantedDeployments(deployments, productionId)].map((d) => d.id));
 }

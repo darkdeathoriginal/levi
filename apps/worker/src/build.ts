@@ -1,5 +1,6 @@
 import {
   assertBranch,
+  assertForkBranch,
   assertRepoUrl,
   type BuildPlan,
   detectBuild,
@@ -53,9 +54,22 @@ export interface Checkout {
   commitMessage: string;
 }
 
+/** Through the environment, so the token is in no argument list and no file, and goes to GitHub only. */
+function gitAccess(config: Config, token: string | undefined): Record<string, string> {
+  if (!token) return {};
+  const login = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `http.${config.githubUrl}/.extraheader`,
+    GIT_CONFIG_VALUE_0: `Authorization: Basic ${login}`,
+  };
+}
+
 function describeFetchError(message: string, branch: string): string {
   // Git asks for a login when a repository is missing, so that private names stay hidden.
-  if (message.includes('could not read Username')) return 'The repository does not exist, or it is private';
+  if (/could not read Username|Authentication failed|Repository not found/i.test(message)) {
+    return 'The repository does not exist, or Levi may not read it. Private repositories need the GitHub connection';
+  }
   if (message.includes("couldn't find remote ref")) return `The repository has no branch "${branch}"`;
   return message;
 }
@@ -67,10 +81,13 @@ export async function checkout(
   deployment: Deployment,
   dir: string,
   signal: AbortSignal,
+  token?: string,
 ): Promise<Checkout> {
-  assertRepoUrl(project.repoUrl, config.allowFileRepos);
-  assertBranch(deployment.branch);
-  const git = (...args: string[]) => exec('git', ['-C', dir, ...args], { signal, timeoutMs: 300_000 });
+  assertRepoUrl(project.repoUrl, { allowFile: config.allowFileRepos, githubUrl: config.githubUrl });
+  if (deployment.forkPull === null) assertBranch(deployment.branch);
+  else assertForkBranch(deployment.branch);
+  if (deployment.forkPull !== null && !deployment.commitSha) throw new Error('A deployment from a fork needs its commit');
+  const git = (...args: string[]) => exec('git', ['-C', dir, ...args], { signal, timeoutMs: 300_000, env: gitAccess(config, token) });
   await mkdir(dir, { recursive: true });
   await git('init', '--quiet');
   const ref = deployment.commitSha ?? `refs/heads/${deployment.branch}`;
@@ -136,7 +153,7 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
   const meta = path.join(jobDir, 'meta');
   const exports = toShellExports(env);
   const heapMb = Math.floor((config.buildMemoryMb / config.buildSlots) * 0.75);
-  await writeFile(dockerfile, renderDockerfile(plan, { projectId: project.id, heapMb }));
+  await writeFile(dockerfile, renderDockerfile(plan, { projectId: project.id, heapMb, isFork: deployment.forkPull !== null }));
   // BuildKit uses this file instead of any .dockerignore in the repository.
   await writeFile(`${dockerfile}.dockerignore`, DOCKERIGNORE);
   await writeFile(secrets, exports, { mode: 0o600 });

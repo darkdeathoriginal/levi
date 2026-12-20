@@ -1,0 +1,75 @@
+import { listEnvVars } from '@levi/db';
+import { ActionButton } from '../../../../../components/action-button.tsx';
+import { timeAgo } from '../../../../../lib/format.ts';
+import { loadProject } from '../../../../../lib/load.ts';
+import { server } from '../../../../../lib/server.ts';
+import { deleteEnvAction } from '../../../../actions.ts';
+import { DeleteForm, EnvForm, SettingsForm } from './forms.tsx';
+
+export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
+  const project = await loadProject((await params).slug);
+  const variables = await listEnvVars(server().db, project.id);
+  const groups = [
+    { target: 'production', title: 'Production', note: `Used by deployments of ${project.productionBranch}.` },
+    { target: 'preview', title: 'Preview', note: 'Used by deployments of every other branch.' },
+  ] as const;
+  return (
+    <div className="grid gap-8">
+      <section aria-labelledby="env">
+        <h2 id="env" className="text-lg font-semibold">Environment variables</h2>
+        <p className="mt-1 mb-3 text-sm text-muted">
+          Values are stored encrypted and never shown again. Changes need a new deployment, because names such as NEXT_PUBLIC_*
+          are built into the app.
+        </p>
+        <div className="panel">
+          <EnvForm slug={project.slug} />
+          {groups.map(({ target, title, note }) => {
+            const list = variables.filter((v) => v.target === target);
+            return (
+              <div key={target} className="seam p-5">
+                <h3 className="text-sm font-medium">
+                  {title} <span className="font-normal text-muted">{note}</span>
+                </h3>
+                {list.length === 0 && <p className="mt-2 text-sm text-muted">None</p>}
+                <ul className="mt-2 grid gap-1 empty:hidden">
+                  {list.map((v) => (
+                    <li key={v.name} className="flex items-center gap-3 text-sm">
+                      <span className="min-w-0 flex-1 truncate font-mono">{v.name}</span>
+                      <span className="text-[13px] text-muted">{timeAgo(v.updatedAt)}</span>
+                      <ActionButton
+                        action={deleteEnvAction.bind(null, project.slug, target, v.name)}
+                        className="text-sm text-bad hover:underline"
+                        label={`Remove ${v.name} from ${target}`}
+                      >
+                        Remove
+                      </ActionButton>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      <section aria-labelledby="build">
+        <h2 id="build" className="mb-3 text-lg font-semibold">Build</h2>
+        <SettingsForm
+          slug={project.slug}
+          values={{
+            branch: project.productionBranch,
+            rootDir: project.rootDir,
+            installCommand: project.installCommand,
+            buildCommand: project.buildCommand,
+            outputDir: project.outputDir,
+            nodeVersion: project.nodeVersion,
+            healthPath: project.healthPath,
+          }}
+        />
+      </section>
+      <section aria-labelledby="delete">
+        <h2 id="delete" className="mb-3 text-lg font-semibold">Delete project</h2>
+        <DeleteForm slug={project.slug} />
+      </section>
+    </div>
+  );
+}

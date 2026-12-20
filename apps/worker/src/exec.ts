@@ -6,6 +6,8 @@ export interface ExecOptions {
   signal: AbortSignal;
   timeoutMs: number;
   onLine?: (line: string) => void;
+  /** Added to the small environment every child gets. */
+  env?: Record<string, string>;
 }
 
 const KEEP_LINES = 40;
@@ -24,7 +26,7 @@ export async function exec(command: string, args: string[], options: ExecOptions
   const signal = AbortSignal.any([options.signal, timeout]);
   signal.throwIfAborted();
 
-  const child = spawn(command, args, { cwd: options.cwd, env: CHILD_ENV, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { cwd: options.cwd, env: { ...CHILD_ENV, ...options.env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let forceKill: NodeJS.Timeout | undefined;
   const stop = () => {
     child.kill('SIGTERM');

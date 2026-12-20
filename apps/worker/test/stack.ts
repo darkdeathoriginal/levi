@@ -18,7 +18,7 @@ import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { localStack } from '../src/cli.ts';
+import { localStack } from '@levi/cli';
 
 const run = promisify(execFile);
 export const WORKER = 'levi-worker-1';
@@ -58,7 +58,7 @@ export async function push(repo: string, fixture: string, branch = 'main'): Prom
 
 export async function newProject(name: string, over: Partial<NewProject> = {}): Promise<Project> {
   const slug = PREFIX + name;
-  return createProject(db, { slug, repoUrl: `file:///test-repos/${slug}`, ...over }, { allowFileRepos: true });
+  return createProject(db, { slug, repoUrl: `file:///test-repos/${slug}`, ...over }, { allowFile: true });
 }
 
 export async function waitFor<T>(what: string, check: () => Promise<T | undefined | false>, timeoutMs = 60_000): Promise<T> {

@@ -19,6 +19,11 @@ export function loadConfig() {
     masterKey: parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8')),
     /** Apps are served at <name>.<domain>. */
     domain: required('LEVI_APPS_DOMAIN'),
+    dashboardUrl: new URL(required('LEVI_DASHBOARD_URL')).origin,
+    githubUrl: process.env.LEVI_GITHUB_URL || 'https://github.com',
+    githubApiUrl: process.env.LEVI_GITHUB_API_URL || 'https://api.github.com',
+    webhookUrl: process.env.LEVI_WEBHOOK_URL || undefined,
+    dashboard: { host: new URL(required('LEVI_DASHBOARD_URL')).hostname, url: required('LEVI_DASHBOARD_UPSTREAM') },
     routesDir: required('LEVI_ROUTES_DIR'),
     workDir: required('LEVI_WORK_DIR'),
     proxyUrl: new URL(required('LEVI_PROXY_URL')),

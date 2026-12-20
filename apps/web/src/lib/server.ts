@@ -1,0 +1,66 @@
+import { type Auth, createAuth } from '@levi/auth';
+import { parseMasterKey, publicUrl } from '@levi/core';
+import { connect, loadGithubApp } from '@levi/db';
+import { GithubClient } from '@levi/github';
+import { readFileSync } from 'node:fs';
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+function create() {
+  const { db } = connect(required('LEVI_DATABASE_URL'));
+  const masterKey = parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8'));
+  const dashboardUrl = new URL(required('LEVI_DASHBOARD_URL')).origin;
+  const githubUrl = process.env.LEVI_GITHUB_URL || 'https://github.com';
+  const githubApiUrl = process.env.LEVI_GITHUB_API_URL || 'https://api.github.com';
+
+  /** The connected GitHub App. Read each time, so connecting it needs no restart. */
+  const githubApp = () => loadGithubApp(db, masterKey, githubUrl);
+
+  /** An OAuth app from the settings wins; otherwise the connected GitHub App also does sign-in. */
+  async function githubLogin() {
+    const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = process.env;
+    if (clientId && clientSecret) return { clientId, clientSecret };
+    const app = githubUrl === 'https://github.com' ? await githubApp() : undefined;
+    return app && { clientId: app.clientId, clientSecret: app.clientSecret };
+  }
+
+  let current: { clientId: string | undefined; auth: Auth } | undefined;
+  async function auth(): Promise<Auth> {
+    const github = await githubLogin();
+    if (!current || current.clientId !== github?.clientId) {
+      current = { clientId: github?.clientId, auth: createAuth({ db, masterKey, baseUrl: dashboardUrl, github }) };
+    }
+    return current.auth;
+  }
+
+  async function githubClient(): Promise<GithubClient | undefined> {
+    const app = await githubApp();
+    return app && new GithubClient(githubApiUrl, app);
+  }
+
+  return {
+    db,
+    masterKey,
+    dashboardUrl,
+    githubUrl,
+    githubApiUrl,
+    webhookUrl: process.env.LEVI_WEBHOOK_URL || undefined,
+    githubApp,
+    githubClient,
+    githubLogin,
+    auth,
+    domain: required('LEVI_APPS_DOMAIN'),
+    repoOptions: { allowFile: process.env.LEVI_ALLOW_FILE_REPOS === '1', githubUrl },
+    /** The public address of an app's hostname. */
+    appUrl: (host: string) => publicUrl(dashboardUrl, host, process.env.LEVI_APPS_PORT),
+  };
+}
+
+const store = globalThis as { leviServer?: ReturnType<typeof create> };
+
+/** Created on first use: "next build" loads this file too, where none of the settings exist. */
+export const server = () => (store.leviServer ??= create());

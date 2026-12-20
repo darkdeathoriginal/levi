@@ -1,0 +1,69 @@
+@import 'tailwindcss';
+
+/* Indigo denim and copper rivets. Every colour is a token, with a light and a dark value. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f4f7, #10131c);
+  --panel: light-dark(#ffffff, #181c28);
+  --line: light-dark(#d9dce5, #2b3142);
+  --ink: light-dark(#1a2033, #e7e9f1);
+  --muted: light-dark(#5a6278, #9aa2b8);
+  --denim: light-dark(#2f4580, #93abec);
+  --on-denim: light-dark(#ffffff, #10131c);
+  --copper: light-dark(#a3541f, #e0955c);
+  --good: light-dark(#1e7145, #6cc795);
+  --bad: light-dark(#b02a37, #f08a93);
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-denim: var(--denim);
+  --color-on-denim: var(--on-denim);
+  --color-copper: var(--copper);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+@layer base {
+  body {
+    @apply bg-page font-sans text-[15px] text-ink;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-denim;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-line bg-panel;
+  }
+  .button {
+    @apply inline-flex items-center justify-center rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:border-muted disabled:opacity-60;
+  }
+  .button-primary {
+    @apply border-transparent bg-denim text-on-denim hover:border-transparent hover:opacity-90;
+  }
+  .button-danger {
+    @apply text-bad;
+  }
+  .input {
+    @apply w-full rounded-md border border-line bg-page px-3 py-1.5 text-sm placeholder:text-muted/70;
+  }
+  .link {
+    @apply text-denim underline decoration-denim/40 underline-offset-3 hover:decoration-denim;
+  }
+  /* Stitching, like the seam of a pair of jeans. */
+  .seam {
+    @apply border-t border-dashed border-line;
+  }
+}

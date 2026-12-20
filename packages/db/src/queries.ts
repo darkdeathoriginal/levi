@@ -1,6 +1,7 @@
 import {
   assertBranch,
   assertEnvName,
+  assertForkBranch,
   assertProjectSlug,
   assertRepoUrl,
   canTransition,
@@ -8,15 +9,17 @@ import {
   type DeploymentState,
   encrypt,
   type EnvVars,
+  InputError,
   isFinished,
   newDeploymentId,
   normalizeRootDir,
   pausesAutoPromote,
+  type RepoUrlOptions,
   shouldAutoPromote,
 } from '@levi/core';
-import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from './index.ts';
-import { buildLogChunks, deployments, envVars, projects } from './schema.ts';
+import { allowedEmails, buildLogChunks, deployments, envVars, projects, sessions, users } from './schema.ts';
 
 export type Project = typeof projects.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
@@ -24,7 +27,7 @@ export type EnvTarget = 'production' | 'preview';
 
 /** The worker listens on this channel, so it reacts at once instead of at its next poll. */
 export const WAKE_CHANNEL = 'levi_wake';
-const wakeWorker = (db: Pick<Db, 'execute'>) => db.execute(sql`select pg_notify(${WAKE_CHANNEL}, '')`);
+export const wakeWorker = (db: Pick<Db, 'execute'>) => db.execute(sql`select pg_notify(${WAKE_CHANNEL}, '')`);
 
 const envContext = (projectId: string, target: EnvTarget, name: string) => `env:${projectId}:${target}:${name}`;
 const snapshotContext = (deploymentId: string) => `snapshot:${deploymentId}`;
@@ -43,13 +46,13 @@ export type NewProject = Pick<Project, 'slug' | 'repoUrl'> & Partial<Pick<Projec
 export async function createProject(
   db: Db,
   input: NewProject,
-  options: { allowFileRepos?: boolean } = {},
+  options: RepoUrlOptions = {},
 ): Promise<Project> {
   assertProjectSlug(input.slug);
-  assertRepoUrl(input.repoUrl, options.allowFileRepos);
+  assertRepoUrl(input.repoUrl, options);
   if (input.productionBranch !== undefined) assertBranch(input.productionBranch);
   if (input.healthPath !== undefined && !input.healthPath.startsWith('/')) {
-    throw new Error('The health path must start with /');
+    throw new InputError('The health path must start with /');
   }
   const [project] = await db
     .insert(projects)
@@ -58,8 +61,52 @@ export async function createProject(
       rootDir: normalizeRootDir(input.rootDir ?? ''),
       outputDir: normalizeRootDir(input.outputDir ?? '') || null,
     })
+    .onConflictDoNothing({ target: projects.slug })
     .returning();
-  return project!;
+  if (!project) throw new InputError(`There is already a project named "${input.slug}"`);
+  return project;
+}
+
+export type ProjectSettingsInput = Pick<Project, Exclude<OptionalSettings, 'memoryMb'>>;
+
+export async function updateProject(db: Db, projectId: string, input: ProjectSettingsInput): Promise<void> {
+  assertBranch(input.productionBranch);
+  if (!input.healthPath.startsWith('/')) throw new InputError('The health path must start with /');
+  await db
+    .update(projects)
+    .set({
+      ...input,
+      rootDir: normalizeRootDir(input.rootDir),
+      outputDir: normalizeRootDir(input.outputDir ?? '') || null,
+    })
+    .where(eq(projects.id, projectId));
+}
+
+export interface ProjectSummary {
+  project: Project;
+  latest: Deployment | undefined;
+}
+
+/** Every project with its newest deployment, most recently active first. */
+export async function listProjects(db: Db): Promise<ProjectSummary[]> {
+  const all = await db.select().from(projects).where(isNull(projects.deletedAt));
+  const newest = await db
+    .selectDistinctOn([deployments.projectId])
+    .from(deployments)
+    .orderBy(deployments.projectId, desc(deployments.number));
+  const activity = (s: ProjectSummary) => (s.latest?.createdAt ?? s.project.createdAt).getTime();
+  return all
+    .map((project) => ({ project, latest: newest.find((d) => d.projectId === project.id) }))
+    .sort((a, b) => activity(b) - activity(a));
+}
+
+export async function listDeployments(db: Db, projectId: string, limit: number): Promise<Deployment[]> {
+  return db
+    .select()
+    .from(deployments)
+    .where(eq(deployments.projectId, projectId))
+    .orderBy(desc(deployments.number))
+    .limit(limit);
 }
 
 export async function findProject(db: Db, slug: string): Promise<Project | undefined> {
@@ -89,56 +136,152 @@ export async function setEnvVar(
     });
 }
 
+/** Names only: a stored value is never shown again. */
+export async function listEnvVars(db: Db, projectId: string) {
+  return db
+    .select({ target: envVars.target, name: envVars.name, updatedAt: envVars.updatedAt })
+    .from(envVars)
+    .where(eq(envVars.projectId, projectId))
+    .orderBy(asc(envVars.name));
+}
+
+export async function deleteEnvVar(db: Db, projectId: string, target: EnvTarget, name: string): Promise<void> {
+  await db
+    .delete(envVars)
+    .where(and(eq(envVars.projectId, projectId), eq(envVars.target, target), eq(envVars.name, name)));
+}
+
+export interface NewDeployment {
+  branch?: string;
+  commitSha?: string;
+  commitMessage?: string;
+  /** Number of the pull request when the code comes from a fork. It then waits for approval. */
+  forkPull?: number;
+}
+
+type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** The row lock keeps a project's deployments in order, and its decisions about them one at a time. */
+async function lockProject(tx: Transaction, projectId: string): Promise<Project | undefined> {
+  const [project] = await tx
+    .select()
+    .from(projects)
+    .where(and(eq(projects.id, projectId), isNull(projects.deletedAt)))
+    .for('update');
+  return project;
+}
+
+async function insertDeployment(tx: Transaction, key: Buffer, project: Project, input: NewDeployment): Promise<Deployment> {
+  if (input.commitSha && !/^[0-9a-f]{40}$/.test(input.commitSha)) {
+    throw new InputError('A commit must be a full 40-character SHA');
+  }
+  const fork = input.forkPull !== undefined;
+  const branch = input.branch ?? project.productionBranch;
+  if (fork) assertForkBranch(branch);
+  else assertBranch(branch);
+  const target: EnvTarget = !fork && branch === project.productionBranch ? 'production' : 'preview';
+
+  const env: EnvVars = {};
+  const rows = await tx
+    .select()
+    .from(envVars)
+    .where(and(eq(envVars.projectId, project.id), eq(envVars.target, target)));
+  for (const row of rows) env[row.name] = decrypt(key, envContext(project.id, target, row.name), row.value);
+
+  await tx
+    .update(deployments)
+    .set({ state: 'canceled', error: 'A newer deployment replaced this one', finishedAt: new Date() })
+    .where(
+      and(
+        eq(deployments.projectId, project.id),
+        eq(deployments.branch, branch),
+        inArray(deployments.state, ['waiting', 'queued']),
+      ),
+    );
+
+  const id = newDeploymentId();
+  const [deployment] = await tx
+    .insert(deployments)
+    .values({
+      id,
+      projectId: project.id,
+      branch,
+      target,
+      state: fork ? 'waiting' : 'queued',
+      forkPull: input.forkPull,
+      commitSha: input.commitSha,
+      commitMessage: input.commitMessage,
+      envSnapshot: encrypt(key, snapshotContext(id), JSON.stringify(env)),
+    })
+    .returning();
+  await wakeWorker(tx);
+  return deployment!;
+}
+
 /** Queues a deployment. Older ones still waiting on the same branch are canceled: only the newest matters. */
 export async function createDeployment(
   db: Db,
   key: Buffer,
   project: Pick<Project, 'id'>,
-  input: { branch?: string; commitSha?: string } = {},
+  input: NewDeployment = {},
 ): Promise<Deployment> {
-  if (input.commitSha && !/^[0-9a-f]{40}$/.test(input.commitSha)) {
-    throw new Error('A commit must be a full 40-character SHA');
-  }
   return db.transaction(async (tx) => {
-    // The row lock keeps deployment numbers in order within a project.
-    const [current] = await tx
-      .select()
-      .from(projects)
-      .where(and(eq(projects.id, project.id), isNull(projects.deletedAt)))
-      .for('update');
-    if (!current) throw new Error('The project no longer exists');
-    const branch = input.branch ?? current.productionBranch;
-    assertBranch(branch);
-    const target: EnvTarget = branch === current.productionBranch ? 'production' : 'preview';
+    const current = await lockProject(tx, project.id);
+    if (!current) throw new InputError('The project no longer exists');
+    return insertDeployment(tx, key, current, input);
+  });
+}
 
-    const env: EnvVars = {};
-    const rows = await tx
+/**
+ * Makes sure the newest deployment of a branch is this commit. Does nothing if it already is, so it can
+ * be called for the same push more than once. A closed branch that comes back is built again.
+ */
+export async function deployCommit(
+  db: Db,
+  key: Buffer,
+  projectId: string,
+  input: NewDeployment & { branch: string; commitSha: string },
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const project = await lockProject(tx, projectId);
+    if (!project) return;
+    const [newest] = await tx
       .select()
-      .from(envVars)
-      .where(and(eq(envVars.projectId, current.id), eq(envVars.target, target)));
-    for (const row of rows) env[row.name] = decrypt(key, envContext(current.id, target, row.name), row.value);
+      .from(deployments)
+      .where(and(eq(deployments.projectId, projectId), eq(deployments.branch, input.branch)))
+      .orderBy(desc(deployments.number))
+      .limit(1);
+    if (newest?.commitSha === input.commitSha && !newest.retiredAt) return;
+    await insertDeployment(tx, key, project, input);
+  });
+}
 
+/** The branch or pull request is closed: its previews stop, and what is still in progress is canceled. */
+export async function retireBranch(db: Db, projectId: string, branch: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const project = await lockProject(tx, projectId);
+    if (!project || branch === project.productionBranch) return;
+    const mine = and(eq(deployments.projectId, projectId), eq(deployments.branch, branch), isNull(deployments.retiredAt));
+    const error = 'The branch or pull request was closed';
     await tx
       .update(deployments)
-      .set({ state: 'canceled', error: 'A newer deployment replaced this one', finishedAt: new Date() })
-      .where(
-        and(eq(deployments.projectId, current.id), eq(deployments.branch, branch), eq(deployments.state, 'queued')),
-      );
-
-    const id = newDeploymentId();
-    const [deployment] = await tx
-      .insert(deployments)
-      .values({
-        id,
-        projectId: current.id,
-        branch,
-        commitSha: input.commitSha ?? null,
-        envSnapshot: encrypt(key, snapshotContext(id), JSON.stringify(env)),
-      })
-      .returning();
+      .set({ state: 'canceled', error, finishedAt: new Date() })
+      .where(and(mine, inArray(deployments.state, ['waiting', 'queued'])));
+    await tx
+      .update(deployments)
+      .set({ cancelRequestedAt: new Date() })
+      .where(and(mine, inArray(deployments.state, ['building', 'starting'])));
+    await tx.update(deployments).set({ retiredAt: new Date() }).where(mine);
     await wakeWorker(tx);
-    return deployment!;
   });
+}
+
+/** Lets a fork's commit be built. The approval counts for this one commit only. */
+export async function approveDeployment(db: Db, projectId: string, id: string): Promise<void> {
+  const deployment = await findDeployment(db, id);
+  if (deployment?.projectId !== projectId) throw new InputError('This project has no such deployment');
+  if (!(await transition(db, id, 'waiting', 'queued'))) throw new InputError('This deployment is no longer waiting');
+  await wakeWorker(db);
 }
 
 export const readEnvSnapshot = (key: Buffer, deployment: Pick<Deployment, 'id' | 'envSnapshot'>) =>
@@ -169,6 +312,32 @@ export async function claimDeployment(db: Db): Promise<{ deployment: Deployment;
     const [project] = await tx.select().from(projects).where(eq(projects.id, deployment!.projectId));
     return { deployment: deployment!, project: project! };
   });
+}
+
+/** Stops a deployment that is not finished: at once while it waits, otherwise through the worker. */
+export async function cancelDeployment(db: Db, projectId: string, id: string): Promise<void> {
+  const mine = and(eq(deployments.id, id), eq(deployments.projectId, projectId));
+  const waiting = await db
+    .update(deployments)
+    .set({ state: 'canceled', error: CANCELED, finishedAt: new Date() })
+    .where(and(mine, inArray(deployments.state, ['waiting', 'queued'])))
+    .returning({ id: deployments.id });
+  if (waiting.length) return;
+  await db
+    .update(deployments)
+    .set({ cancelRequestedAt: new Date() })
+    .where(and(mine, inArray(deployments.state, ['building', 'starting'])));
+  await wakeWorker(db);
+}
+
+export const CANCELED = 'Canceled';
+
+export async function canceledInProgress(db: Db): Promise<string[]> {
+  const rows = await db
+    .select({ id: deployments.id })
+    .from(deployments)
+    .where(and(isNotNull(deployments.cancelRequestedAt), inArray(deployments.state, ['building', 'starting'])));
+  return rows.map((r) => r.id);
 }
 
 type DeploymentChanges = Partial<Pick<Deployment, 'commitSha' | 'commitMessage' | 'image' | 'kind' | 'error'>>;
@@ -228,8 +397,12 @@ export async function markReady(
 /** Asks the worker to make a finished deployment live. Used for both promote and rollback. */
 export async function requestPromotion(db: Db, projectId: string, deploymentId: string): Promise<void> {
   const target = await findDeployment(db, deploymentId);
-  if (target?.projectId !== projectId) throw new Error('This project has no such deployment');
-  if (target.state !== 'ready') throw new Error(`Only a ready deployment can go live; this one is ${target.state}`);
+  if (target?.projectId !== projectId) throw new InputError('This project has no such deployment');
+  if (target.state !== 'ready') throw new InputError(`Only a ready deployment can go live; this one is ${target.state}`);
+  if (target.target !== 'production') {
+    throw new InputError('This was built with the preview variables. Deploy its code from the production branch instead');
+  }
+  if (!target.image) throw new InputError('The image of this deployment was cleaned up. Redeploy its commit instead');
   await db
     .update(projects)
     .set({ requestedDeploymentId: deploymentId, requestError: null })
@@ -296,7 +469,8 @@ export async function recoverInterrupted(db: Db, maxAttempts: number): Promise<D
     .from(deployments)
     .where(inArray(deployments.state, ['building', 'starting']));
   for (const d of stuck) {
-    if (d.attempts < maxAttempts) await transition(db, d.id, d.state, 'queued');
+    if (d.cancelRequestedAt) await transition(db, d.id, d.state, 'canceled', { error: CANCELED });
+    else if (d.attempts < maxAttempts) await transition(db, d.id, d.state, 'queued');
     else await transition(db, d.id, d.state, 'failed', { error: `The worker stopped ${d.attempts} times during this deployment` });
   }
   return stuck;
@@ -326,4 +500,33 @@ export async function readLog(db: Db, deploymentId: string, afterSeq = -1) {
     .from(buildLogChunks)
     .where(and(eq(buildLogChunks.deploymentId, deploymentId), gt(buildLogChunks.seq, afterSeq)))
     .orderBy(asc(buildLogChunks.seq));
+}
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+export async function isEmailAllowed(db: Db, email: string): Promise<boolean> {
+  const rows = await db.select().from(allowedEmails).where(eq(allowedEmails.email, normalizeEmail(email)));
+  return rows.length === 1;
+}
+
+export async function allowEmail(db: Db, email: string): Promise<string> {
+  const normalized = normalizeEmail(email);
+  if (!/^[^\s@]+@[^\s@]+$/.test(normalized)) throw new InputError(`Not an email address: ${JSON.stringify(email)}`);
+  await db.insert(allowedEmails).values({ email: normalized }).onConflictDoNothing();
+  return normalized;
+}
+
+/** Takes access away at once: existing sessions end too. */
+export async function revokeEmail(db: Db, email: string): Promise<boolean> {
+  const normalized = normalizeEmail(email);
+  return db.transaction(async (tx) => {
+    const removed = await tx.delete(allowedEmails).where(eq(allowedEmails.email, normalized)).returning();
+    const people = tx.select({ id: users.id }).from(users).where(eq(users.email, normalized));
+    await tx.delete(sessions).where(inArray(sessions.userId, people));
+    return removed.length === 1;
+  });
+}
+
+export async function listAllowedEmails(db: Db): Promise<string[]> {
+  return (await db.select().from(allowedEmails).orderBy(asc(allowedEmails.email))).map((r) => r.email);
 }

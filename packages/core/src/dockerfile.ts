@@ -11,14 +11,22 @@ const run = (command: string, mounts: string[]) =>
 
 const inApp = (dir: string) => (dir ? `/app/${dir}` : '/app');
 
+export interface DockerfileOptions {
+  projectId: string;
+  heapMb: number;
+  /** Code from a fork gets caches of its own, so it cannot leave anything behind for a production build. */
+  isFork?: boolean;
+}
+
 /**
  * Commands use the JSON form, so nothing from a repository or a project setting can add Dockerfile
  * instructions. Env vars come from a secret mount and never become part of an image layer.
  */
-export function renderDockerfile(plan: BuildPlan, options: { projectId: string; heapMb: number }): string {
+export function renderDockerfile(plan: BuildPlan, options: DockerfileOptions): string {
+  const scope = options.isFork ? `fork-${options.projectId}-` : '';
   const secret = 'type=secret,id=env';
-  const downloads = `type=cache,id=levi-${plan.packageManager}-${plan.nodeMajor},target=/levi-cache`;
-  const nextCache = `type=cache,id=levi-next-${options.projectId},target=${inApp(plan.rootDir)}/${plan.outputDir}/cache,sharing=locked`;
+  const downloads = `type=cache,id=levi-${scope}${plan.packageManager}-${plan.nodeMajor},target=/levi-cache`;
+  const nextCache = `type=cache,id=levi-${scope}next-${options.projectId},target=${inApp(plan.rootDir)}/${plan.outputDir}/cache,sharing=locked`;
   const loadEnv = 'set -e\n. /run/secrets/env';
   const tools = plan.tools.length
     ? `RUN ${JSON.stringify(['npm', 'install', '--global', '--force', '--cache', '/tmp/npm', ...plan.tools])}`
@@ -35,8 +43,8 @@ export function renderDockerfile(plan: BuildPlan, options: { projectId: string; 
   ].join('\n');
 
   return `FROM node:${plan.nodeMajor}-bookworm AS build
-ENV CI=true NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
-ENV npm_config_cache=/levi-cache/npm npm_config_store_dir=/levi-cache/pnpm YARN_CACHE_FOLDER=/levi-cache/yarn BUN_INSTALL_CACHE_DIR=/levi-cache/bun
+ENV CI=true NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false npm_config_fetch_timeout=600000 pnpm_config_fetch_timeout=600000
+ENV npm_config_cache=/levi-cache/npm npm_config_store_dir=/levi-cache/pnpm pnpm_config_store_dir=/levi-cache/pnpm YARN_CACHE_FOLDER=/levi-cache/yarn BUN_INSTALL_CACHE_DIR=/levi-cache/bun
 ${tools}
 WORKDIR /app
 COPY . .

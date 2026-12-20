@@ -1,0 +1,12 @@
+{
+  "name": "@levi/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/local-stack.ts",
+  "dependencies": {
+    "@levi/auth": "workspace:*",
+    "@levi/core": "workspace:*",
+    "@levi/db": "workspace:*"
+  }
+}

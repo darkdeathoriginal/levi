@@ -19,6 +19,7 @@ const deployment = (number: number, over: Partial<DeploymentRef> = {}): Deployme
   number,
   branch: 'main',
   state: 'ready',
+  retiredAt: null,
   ...over,
 });
 const ids = (list: Iterable<{ id: string }>) => [...list].map((d) => d.id);
@@ -28,6 +29,7 @@ describe('states', () => {
     expect(canTransition('queued', 'building')).toBe(true);
     expect(canTransition('building', 'queued')).toBe(true);
     expect(canTransition('queued', 'ready')).toBe(false);
+    expect(canTransition('waiting', 'building')).toBe(false);
     expect(canTransition('building', 'ready')).toBe(false);
   });
 
@@ -77,9 +79,17 @@ describe('what runs', () => {
     expect(ids(wantedDeployments(all, null))).toEqual(['d2', 'd5']);
   });
 
-  it('keeps images for rollback, and always the one in production', () => {
-    const all = [1, 2, 3, 4, 5].map((n) => deployment(n));
-    expect([...imagesToKeep(all, 'd1', 2)].sort()).toEqual(['d1', 'd4', 'd5']);
+  it('leaves out closed branches, but never production', () => {
+    const retiredAt = new Date();
+    const all = [deployment(1, { retiredAt }), deployment(2, { branch: 'feature', retiredAt })];
+    expect(ids(wantedDeployments(all, 'd1'))).toEqual(['d1']);
+  });
+
+  it('keeps images for rollback, however many previews there are', () => {
+    const production = [1, 2, 3, 4, 5].map((n) => ({ ...deployment(n), target: 'production' as const }));
+    const previews = [6, 7, 8, 9].map((n) => ({ ...deployment(n, { branch: 'feature' }), target: 'preview' as const }));
+    const keep = imagesToKeep([...production, ...previews], 'd1', 2);
+    expect([...keep].sort()).toEqual(['d1', 'd4', 'd5', 'd9']);
   });
 });
 
@@ -102,6 +112,7 @@ describe('hostnames', () => {
 });
 
 describe('routes', () => {
+  const dashboard = { host: 'levi.test', url: 'http://web:3000' };
   const shop: RoutedProject = {
     slug: 'shop',
     productionBranch: 'main',
@@ -123,18 +134,19 @@ describe('routes', () => {
   });
 
   it('marks everything except production as noindex', () => {
-    const { http } = JSON.parse(renderRoutes([shop], 'apps.test').content);
+    const { http } = JSON.parse(renderRoutes([shop], 'apps.test', dashboard).content);
     expect(http.routers['host-shop-apps-test'].middlewares).toBeUndefined();
     expect(http.routers['host-shop-git-main-apps-test'].middlewares).toEqual(['noindex']);
   });
 
   it('has a revision that depends only on the routes', () => {
-    const first = renderRoutes([shop], 'apps.test');
-    expect(renderRoutes([structuredClone(shop)], 'apps.test')).toEqual(first);
-    expect(renderRoutes([{ ...shop, productionDeploymentId: 'd2' }], 'apps.test').revision).not.toBe(first.revision);
+    const first = renderRoutes([shop], 'apps.test', dashboard);
+    expect(renderRoutes([structuredClone(shop)], 'apps.test', dashboard)).toEqual(first);
+    expect(renderRoutes([{ ...shop, productionDeploymentId: 'd2' }], 'apps.test', dashboard).revision).not.toBe(first.revision);
   });
 
-  it('is valid for Traefik when there is nothing to serve', () => {
-    expect(JSON.parse(renderRoutes([], 'apps.test').content).http).not.toHaveProperty('services');
+  it('always serves the dashboard, above any app', () => {
+    const { http } = JSON.parse(renderRoutes([], 'apps.test', dashboard).content);
+    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`)', priority: 10_000 });
   });
 });

@@ -8,5 +8,9 @@ services:
       LEVI_ALLOW_FILE_REPOS: "1"
     volumes: [test-repos:/test-repos]
 
+  web:
+    environment:
+      LEVI_ALLOW_FILE_REPOS: "1"
+
 volumes:
   test-repos:

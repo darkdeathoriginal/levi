@@ -10,9 +10,10 @@
     "stack:up": "node infra/init.ts && docker compose -f infra/compose.yml -f infra/compose.dev.yml up -d --build --wait",
     "stack:down": "docker compose -f infra/compose.yml -f infra/compose.dev.yml down",
     "stack:logs": "docker compose -f infra/compose.yml -f infra/compose.dev.yml logs -f worker",
-    "levi": "node apps/worker/src/cli.ts",
+    "dev:web": "node apps/web/dev.ts",
+    "levi": "node apps/cli/src/main.ts",
     "db:generate": "pnpm --filter @levi/db generate",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p apps/web",
     "test": "vitest run --project unit",
     "test:e2e": "vitest run --project e2e"
   },

@@ -4,3 +4,4 @@ infra/secrets
 infra/.env
 **/.env*
 .git
+**/.next

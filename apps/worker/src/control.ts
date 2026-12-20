@@ -1,5 +1,7 @@
 import { imagesToKeep, renderRoutes, wantedDeployments } from '@levi/core';
 import {
+  canceledInProgress,
+  CANCELED,
   type Db,
   type Deployment,
   failPromotion,
@@ -11,6 +13,7 @@ import {
   type ProjectWithDeployments,
   readEnvSnapshot,
   removeProject,
+  updateDeployment,
 } from '@levi/db';
 import type { Config } from './config.ts';
 import type { AppSpec, Containers } from './containers.ts';
@@ -71,6 +74,11 @@ export class Control {
     });
   }
 
+  /** Not exclusive: a cancel must not wait for another app to start. */
+  async applyCancellations(): Promise<void> {
+    for (const id of await canceledInProgress(this.#db)) this.inProgress.get(id)?.abort(new Error(CANCELED));
+  }
+
   /** Carries out requested promotions, then repairs whatever differs from the database. */
   reconcile(): Promise<void> {
     return this.#exclusive(async () => {
@@ -91,7 +99,7 @@ export class Control {
   }
 
   readonly #publish = (everything: ProjectWithDeployments[]): Promise<void> =>
-    publishRoutes(this.#config, renderRoutes(everything.filter((p) => !p.deletedAt), this.#config.domain));
+    publishRoutes(this.#config, renderRoutes(everything.filter((p) => !p.deletedAt), this.#config.domain, this.#config.dashboard));
 
   async #runningIds(): Promise<Set<string>> {
     return new Set((await this.#containers.list()).filter((c) => c.running).map((c) => c.deploymentId));
@@ -128,6 +136,7 @@ export class Control {
         // A container that is still finishing requests keeps its image until the next run.
         if (d.state !== 'ready' || !d.image || keep.has(d.id) || !tags.has(d.image) || this.#isDraining(d.id)) continue;
         await this.#containers.removeImage(d.image);
+        await updateDeployment(this.#db, d.id, { image: null });
       }
     }
 

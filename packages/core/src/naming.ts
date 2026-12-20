@@ -1,4 +1,5 @@
 import { createHash, randomInt } from 'node:crypto';
+import { InputError } from './errors.ts';
 
 const MAX_LABEL = 63;
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -9,9 +10,10 @@ export function newDeploymentId(): string {
 
 export function assertProjectSlug(slug: string): void {
   if (!/^[a-z](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(slug)) {
-    throw new Error('A project name must be 1-40 characters: lowercase letters, digits and dashes, starting with a letter');
+    throw new InputError('A project name must be 1-40 characters: lowercase letters, digits and dashes, starting with a letter');
   }
-  if (slug.includes('-git-')) throw new Error('A project name cannot contain "-git-"; branch URLs use it');
+  if (slug === 'levi') throw new InputError('The name "levi" belongs to the dashboard');
+  if (slug.includes('-git-')) throw new InputError('A project name cannot contain "-git-"; branch URLs use it');
 }
 
 const shortHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 6);
@@ -30,6 +32,13 @@ export function branchHost(slug: string, branch: string, domain: string): string
   if (clean === branch && clean.length <= room) return `${prefix}${clean}.${domain}`;
   const head = clean.slice(0, room - 7).replace(/-+$/, '');
   return `${prefix}${head ? `${head}-` : ''}${shortHash(branch)}.${domain}`;
+}
+
+/** Full address of a hostname: the dashboard's protocol, and its port unless the apps have their own. */
+export function publicUrl(dashboardUrl: string, host: string, appsPort?: string): string {
+  const { protocol, port } = new URL(dashboardUrl);
+  const own = appsPort || port;
+  return `${protocol}//${host}${own ? `:${own}` : ''}`;
 }
 
 export const containerName = (deploymentId: string) => `levi-app-${deploymentId}`;

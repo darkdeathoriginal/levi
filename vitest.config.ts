@@ -7,7 +7,7 @@ export default defineConfig({
       {
         test: {
           name: 'e2e',
-          include: ['apps/worker/test/**/*.e2e.test.ts'],
+          include: ['apps/*/test/**/*.e2e.test.ts'],
           testTimeout: 15 * 60_000,
           hookTimeout: 5 * 60_000,
           fileParallelism: false,

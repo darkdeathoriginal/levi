@@ -1,4 +1,5 @@
-import { claimDeployment, connect, recoverInterrupted, runMigrations, WAKE_CHANNEL } from '@levi/db';
+import { claimDeployment, connect, recoverInterrupted, WAKE_CHANNEL } from '@levi/db';
+import { runMigrations } from '@levi/db/migrate';
 import { EventEmitter, once } from 'node:events';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { loadConfig } from './config.ts';
 import { Containers } from './containers.ts';
 import { Control } from './control.ts';
 import { deploy } from './deploy.ts';
+import { GithubSync } from './github.ts';
 
 const READY_FILE = '/tmp/levi-worker-ready';
 const WORKER_LOCK = 7_235_001;
@@ -42,6 +44,7 @@ for (const d of await recoverInterrupted(db, config.maxAttempts)) console.log(`D
 
 const containers = new Containers(config);
 const control = new Control(config, db, containers, signal);
+const github = new GithubSync(config, db);
 
 /** Resolves when there may be something to do, or after a while in case a wake-up was missed. */
 async function idle(ms: number): Promise<void> {
@@ -70,12 +73,24 @@ const reconciling = keepRunning('Reconcile', async () => {
   await next;
 });
 
+const canceling = keepRunning('Cancel', async () => {
+  const next = idle(5_000);
+  await control.applyCancellations();
+  await next;
+});
+
+const syncing = keepRunning('GitHub', async () => {
+  const next = idle(2_000);
+  await github.step();
+  await next;
+});
+
 await ensureBuilder(config, signal);
 const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
   keepRunning(`Build slot ${slot + 1}`, async () => {
     const next = idle(10_000);
     const job = await claimDeployment(db);
-    if (job) await deploy({ config, db, containers, control, signal }, job.project, job.deployment);
+    if (job) await deploy({ config, db, containers, control, github, signal }, job.project, job.deployment);
     else await next;
   }),
 );
@@ -90,7 +105,7 @@ for (const name of ['SIGTERM', 'SIGINT'] as const) {
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
-await Promise.all([reconciling, ...builders]);
+await Promise.all([reconciling, canceling, syncing, ...builders]);
 session.release(true);
 await pool.end();
 process.exit(0);

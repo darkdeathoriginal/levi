@@ -3,7 +3,17 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node src/main.ts" },
-  "dependencies": { "@levi/core": "workspace:*", "@levi/db": "workspace:*", "dockerode": "^5.0.1" },
-  "devDependencies": { "@types/dockerode": "^4.0.2" }
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@levi/core": "workspace:*",
+    "@levi/db": "workspace:*",
+    "@levi/github": "workspace:*",
+    "dockerode": "^5.0.1"
+  },
+  "devDependencies": {
+    "@levi/cli": "workspace:*",
+    "@types/dockerode": "^4.0.2"
+  }
 }

@@ -1,0 +1,18 @@
+export function timeAgo(date: Date): string {
+  const seconds = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return 'just now';
+  for (const [size, unit] of [[86_400, 'day'], [3_600, 'hour'], [60, 'minute']] as const) {
+    const count = Math.floor(seconds / size);
+    if (count) return `${count} ${unit}${count > 1 ? 's' : ''} ago`;
+  }
+  return '';
+}
+
+export function duration(from: Date | null, to: Date | null): string | undefined {
+  if (!from) return undefined;
+  const seconds = Math.max(0, Math.round(((to ?? new Date()).getTime() - from.getTime()) / 1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+/** "https://github.com/you/shop.git" becomes "you/shop". */
+export const repoName = (url: string) => new URL(url).pathname.replace(/^\/+|\.git$/g, '');

@@ -1,4 +1,5 @@
 import { appendLog, type Db } from '@levi/db';
+import { stripVTControlCharacters } from 'node:util';
 
 const FLUSH_MS = 300;
 const MAX_CHARS = 5_000_000;
@@ -19,8 +20,8 @@ export class BuildLog {
 
   line = (text: string): void => {
     if (this.#total > MAX_CHARS) return;
-    // Postgres text cannot hold NUL characters.
-    const clean = `${text.replaceAll('\0', '')}\n`;
+    // Without colour codes, and without NUL characters, which Postgres text cannot hold.
+    const clean = `${stripVTControlCharacters(text).replaceAll('\0', '')}\n`;
     this.#total += clean.length;
     this.#buffer += this.#total > MAX_CHARS ? 'The log is too long; the rest is not shown.\n' : clean;
     this.#timer ??= setTimeout(() => this.#flush(), FLUSH_MS);

@@ -44,11 +44,11 @@ The dashboard layout (project list, project page, deployment log page, settings)
 
 | Part | Choice | Reason |
 |---|---|---|
-| Dashboard and API | Next.js, Tailwind, shadcn/ui | One app to run; no separate API until a CLI needs one |
+| Dashboard and API | Next.js, Tailwind | One app to run; no separate API until a CLI needs one |
 | Worker | Node 22 + TypeScript | The **only** process with Docker access |
 | Database | Postgres + Drizzle | |
 | Queue | The `deployments` table itself | A queued row is the job, so the two can never disagree after a crash. No Redis or queue library |
-| Sign-in | Better Auth, GitHub sign-in, email allowlist | No passwords to store |
+| Sign-in | Better Auth: GitHub, or a one-time link from the command line; email allowlist | No passwords to store, and it works before GitHub is set up |
 | Proxy | Traefik v3, file provider | Built-in wildcard certificates (DNS-01) and request metrics; does not need the Docker socket |
 | Logs / metrics | VictoriaLogs / VictoriaMetrics | Each is one container with built-in retention |
 
@@ -60,7 +60,7 @@ Two Docker networks: `control` (Postgres, web, worker, logs, metrics) and `apps`
 
 ## How a deployment works
 
-1. **Trigger.** Webhook signature is checked and the delivery ID recorded, so repeats are ignored. A row is created as `queued`. A newer commit on the same branch cancels older queued ones.
+1. **Trigger.** Webhook signature is checked and the delivery ID recorded, so repeats are ignored. An event only says what changed; Levi then reads the current state from GitHub, so late or reordered events do no harm. It also fetches events GitHub could not deliver, which covers downtime and computers GitHub cannot reach. A row is created as `queued`. A newer commit on the same branch cancels older queued ones.
 2. **Checkout.** The exact commit is fetched with a short-lived GitHub App token.
 3. **Detect.** Lockfile picks npm, pnpm, yarn or bun. `package.json` and config pick the framework. Project settings can override root directory, install, build, output and Node version.
 4. **Build.** A generated Dockerfile, with cache mounts for the package store and `.next/cache`. Env vars arrive as a BuildKit secret, so they are not stored in image layers.
@@ -68,7 +68,7 @@ Two Docker networks: `control` (Postgres, web, worker, logs, metrics) and `apps`
 6. **Health check.** Wait for an HTTP response. On failure, the old version keeps serving and the deployment is marked `failed`.
 7. **Switch.** Write the Traefik route to a temp file, then rename it into place. The old container gets time to finish requests, then stops.
 
-States: `queued -> building -> starting -> ready`, or `failed` / `canceled`.
+States: `queued -> building -> starting -> ready`, or `failed` / `canceled`. Code from a fork starts as `waiting`.
 
 An answer of 500 or above counts as unhealthy. The path is `/` unless the project sets another.
 
@@ -90,7 +90,8 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
-- **Fork PRs never build automatically.** They could read your preview secrets. They wait for an approval click.
+- **Fork PRs never build automatically.** They could read your preview secrets. They wait for an approval click, which counts for one commit, and they get build caches of their own.
+- **Previews cannot go live.** They were built with the preview variables; merging builds the code again for production.
 - **The worker reconciles.** At start-up and every minute it compares the database with running containers (found by label) and fixes differences. This covers reboots and crashes.
 
 ## URLs
@@ -105,9 +106,11 @@ Names are cut to the 63-character DNS label limit with a short hash. Previews se
 
 ## Data model
 
-Built in phase 1: `projects` (repo, branch, build settings, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview).
+Built: `projects` (repo, branch, build settings, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
 
-Later: `users`, `webhook_deliveries`, `audit_log`. Hostnames are worked out from the deployments, so they need no table until custom domains.
+For GitHub: `github_apps` (encrypted keys), `github_events` (which branch or pull request changed), `pull_requests`.
+
+Later: `audit_log`. Hostnames are worked out from the deployments, so they need no table until custom domains.
 
 Env values use AES-256-GCM, with the key in a file on the server and outside the database. Losing that key makes the values unrecoverable, so it needs its own backup.
 
@@ -116,6 +119,8 @@ Env values use AES-256-GCM, with the key in a file on the server and outside the
 ```
 apps/web/            dashboard, API routes, GitHub webhook, SSE log stream
 apps/worker/         queue consumers, reconcile loop, log and metric shipping
+apps/cli/            local command line
+packages/auth/       sign-in, shared by web and cli
 packages/db/         Drizzle schema, migrations, queries
 packages/core/       state machine, framework detection, Dockerfile templates, naming, crypto
 packages/github/     GitHub App auth, deployments API, PR comment
@@ -129,13 +134,13 @@ infra/               compose.yml, compose.dev.yml, init.ts; later bootstrap.sh, 
 
 Each phase ends with something you can use.
 
-**Phase 1: one app, end to end, locally.** Workspace, schema, worker, build, run, health check and Traefik route at `*.localhost`. Triggered by a script with a public repo URL.
+**Phase 1 (done): one app, end to end, locally.** Workspace, schema, worker, build, run, health check and Traefik route at `*.localhost`. Triggered by a script with a public repo URL.
 *Done when:* every working fixture opens in a browser; `broken-build` and `crash-on-start` fail cleanly while the old version keeps serving.
 
-**Phase 2: dashboard.** Sign-in, create project, deploy button, live build logs (SSE that resumes after a dropped connection), cancel, env vars, promote and rollback.
+**Phase 2 (done): dashboard.** Sign-in, create project, deploy button, live build logs (SSE that resumes after a dropped connection), cancel, env vars, promote and rollback.
 *Done when:* the full cycle works without a terminal.
 
-**Phase 3: GitHub and previews.** GitHub App, deploy on push, preview per branch, deployment status and one self-updating PR comment, fork approval, clean-up when a PR closes.
+**Phase 3 (done, against a simulated GitHub): GitHub and previews.** GitHub App, deploy on push, preview per branch, deployment status and one self-updating PR comment, fork approval, clean-up when a PR closes.
 *Done when:* opening a PR gives a working link, and closing it removes the container.
 
 **Phase 4: the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.

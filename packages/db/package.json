@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": { ".": "./src/index.ts", "./migrate": "./src/migrate.ts" },
   "scripts": { "generate": "drizzle-kit generate" },
   "dependencies": { "@levi/core": "workspace:*", "drizzle-orm": "^0.45.4", "pg": "^8.23.1" },
   "devDependencies": { "@types/pg": "^8.23.1", "drizzle-kit": "^0.31.11" }

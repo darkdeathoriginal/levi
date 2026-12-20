@@ -8,3 +8,6 @@ allowBuilds:
   esbuild: false
   protobufjs: false
   ssh2: false
+
+# The default of one minute is too short for large packages on a slow connection.
+fetchTimeout: 600000

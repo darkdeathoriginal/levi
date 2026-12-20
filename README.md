@@ -3,7 +3,7 @@
 A deployment platform for React and Next.js apps that runs on your own server. Give it a Git repository and it
 builds the app, checks that it answers, and puts it at a URL. If a build or a start fails, the old version stays live.
 
-Phase 1 is done: the whole path works locally, driven from the command line. See [PLAN.md](PLAN.md) for the rest.
+Phases 1 to 3 are done: deployments, the dashboard and the GitHub connection work locally. See [PLAN.md](PLAN.md) for the rest.
 
 ## Start
 
@@ -20,12 +20,19 @@ values cannot be read again.
 ## Use
 
 ```powershell
+pnpm levi login you@example.com
+```
+
+This allows the address and prints a link that signs you in to the dashboard at `http://levi.localhost:8080`. The link
+works once, for 10 minutes. There you can add a project, follow its build, set variables, roll back and cancel.
+
+The command line can do the same. Run `pnpm levi` for all commands:
+
+```powershell
 pnpm levi deploy https://github.com/you/your-app --name shop
 ```
 
-The app is then at `http://shop.localhost:8080`. Run `pnpm levi` for all commands: list, logs, env, promote, delete.
-
-Repositories must be public for now. Private ones arrive with the GitHub App in phase 3.
+The app is then at `http://shop.localhost:8080`.
 
 | Address | Shows |
 |---|---|
@@ -36,6 +43,32 @@ Repositories must be public for now. Private ones arrive with the GitHub App in 
 Levi keeps production and the newest deployment of each branch running. Older ones stop, but the last five images stay,
 so a rollback takes seconds.
 
+## GitHub
+
+Open **GitHub** in the dashboard and press **Connect GitHub**. GitHub shows what the new app may do; after you create it,
+choose the repositories. No keys have to be copied. From then on:
+
+- A push to the production branch goes live, and a push to any other branch gets a preview.
+- A pull request gets one comment with the state and address of its preview. Closing it removes the preview.
+- Code from a fork waits until someone presses **Approve and build**. Read the changes first: the build runs on your
+  server with the project's preview variables. The approval is for one commit.
+- Private repositories work.
+
+Previews use the preview variables, so they cannot be made live. Merge the code instead.
+
+On your own computer, GitHub cannot reach Levi. Levi then asks GitHub for news every ten seconds, so no tunnel is needed.
+Preview links in comments only open on the computer that runs Levi. If GitHub does not accept the placeholder address
+`https://levi.invalid/webhook` for the app, set `LEVI_WEBHOOK_URL` to an address of yours that is public.
+
+## People
+
+Everyone who may sign in can manage every project. `pnpm levi users` lists them, and `pnpm levi revoke <email>` takes
+access away at once, including open sessions.
+
+Once GitHub is connected, the sign-in page also offers "Continue with GitHub". People still need to be allowed first, with
+`pnpm levi login`. To use a separate OAuth app for this, put its `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in
+`infra/.env`; its callback URL is `http://levi.localhost:8080/api/auth/callback/github`.
+
 ## Settings
 
 Put these in `infra/.env`, then run `pnpm stack:up` again.
@@ -44,7 +77,10 @@ Put these in `infra/.env`, then run `pnpm stack:up` again.
 |---|---|---|
 | `LEVI_BUILD_SLOTS` | 1 | Builds at the same time |
 | `LEVI_BUILD_MEMORY_MB` | 4096 | Memory for all builds together. Set when the builder is first created; to change it later, run `docker rm -f buildx_buildkit_levi0` first |
-| `LEVI_HTTP_PORT` | 8080 | Local port for the apps |
+| `LEVI_HTTP_PORT` | 8080 | Local port for the dashboard and the apps |
+| `LEVI_DASHBOARD_URL` | `http://levi.localhost:8080` | Public address of the dashboard |
+| `LEVI_WEBHOOK_URL` | From the dashboard address | Where GitHub sends events, if it differs |
+| `LEVI_GITHUB_URL`, `LEVI_GITHUB_API_URL` | github.com | For a GitHub Enterprise server |
 | `LEVI_DB_PORT` | 5544 | Local port for the database |
 
 ## Test
@@ -57,8 +93,13 @@ pnpm test
 pnpm test:e2e
 ```
 
-The first checks the rules in a second or two. The second deploys every app in `fixtures/` through the running stack;
-it stops and restarts Levi's containers on the way, and only deletes projects whose name starts with `e2e-`.
+The first checks the rules in a second or two. The second deploys every app in `fixtures/` through the running stack and
+uses the dashboard in Chrome, which must be installed. It stops and restarts Levi's containers on the way, and only
+deletes projects whose name starts with `e2e-`. Add `dashboard`, `github` or `apps/worker` to run one part.
+The GitHub part uses a simulated GitHub and leaves a real connection alone.
+
+`pnpm dev:web` runs the dashboard with hot reload at `http://localhost:3100`, against the same database. To sign in there,
+set `LEVI_DASHBOARD_URL` to that address when you run `pnpm levi login`.
 
 ## Where things are
 
@@ -66,7 +107,11 @@ it stops and restarts Levi's containers on the way, and only deletes projects wh
 |---|---|
 | `packages/core` | Rules without side effects: detection, Dockerfile, names, routes, promotion, encryption |
 | `packages/db` | Tables, migrations, queries |
+| `packages/github` | GitHub client, webhook checks, pull request comment |
+| `packages/auth` | Sign-in, shared by the dashboard and the command line |
+| `apps/web` | The dashboard. It only writes to the database |
 | `apps/worker` | The only process with Docker access: builds, starts, switches, repairs |
+| `apps/cli` | The `pnpm levi` commands |
 | `infra` | Docker Compose files and local secrets |
 | `fixtures` | Small apps for the tests |
 

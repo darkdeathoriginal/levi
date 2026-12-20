@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["apps/worker", "packages", "infra", "vitest.config.ts"]
+  "include": ["apps/worker", "apps/cli", "packages", "infra", "vitest.config.ts"]
 }

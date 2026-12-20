@@ -7,19 +7,21 @@ import { buildImage, checkout } from './build.ts';
 import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
 import type { Control } from './control.ts';
+import type { GithubSync } from './github.ts';
 
 export interface DeployContext {
   config: Config;
   db: Db;
   containers: Containers;
   control: Control;
+  github: GithubSync;
   /** Aborted when the worker shuts down. */
   signal: AbortSignal;
 }
 
 /** Takes one claimed deployment from checkout to ready or failed. Until it is healthy, nothing live changes. */
 export async function deploy(context: DeployContext, project: Project, deployment: Deployment): Promise<void> {
-  const { config, db, containers, control } = context;
+  const { config, db, containers, control, github } = context;
   const job = new AbortController();
   const signal = AbortSignal.any([context.signal, job.signal]);
   control.inProgress.set(deployment.id, job);
@@ -35,7 +37,11 @@ export async function deploy(context: DeployContext, project: Project, deploymen
 
     log.line(`Fetching ${project.repoUrl} (${deployment.commitSha ?? deployment.branch})`);
     const sourceDir = path.join(jobDir, 'source');
-    const { commitSha, commitMessage } = await checkout(config, project, deployment, sourceDir, signal);
+    const token = await github.cloneToken(project).catch((error: Error) => {
+      log.line(`No access token (${error.message}); trying without one`);
+      return undefined;
+    });
+    const { commitSha, commitMessage } = await checkout(config, project, deployment, sourceDir, signal, token);
     await updateDeployment(db, deployment.id, { commitSha, commitMessage });
     log.line(`Commit ${commitSha.slice(0, 7)}: ${commitMessage}`);
 
@@ -61,7 +67,7 @@ export async function deploy(context: DeployContext, project: Project, deploymen
     if (context.signal.aborted) return;
     const message = (error as Error).message;
     console.error(`${project.slug}: ${deployment.id} failed: ${message.split('\n')[0]}`);
-    log.line(`Failed: ${message}`);
+    log.line(job.signal.aborted ? message : `Failed: ${message}`);
     await transition(db, deployment.id, state, job.signal.aborted ? 'canceled' : 'failed', { error: message.slice(0, 4000) });
     await containers.remove(containerName(deployment.id));
     await containers.removeImage(imageTag(project.slug, deployment.id));

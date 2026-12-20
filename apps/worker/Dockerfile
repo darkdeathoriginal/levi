@@ -9,9 +9,12 @@ WORKDIR /levi
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/github/package.json packages/github/
 COPY apps/worker/package.json apps/worker/
-RUN pnpm install --frozen-lockfile --prod --filter @levi/worker...
-COPY packages packages
+RUN --mount=type=cache,id=levi-pnpm,target=/pnpm-store pnpm install --store-dir /pnpm-store --frozen-lockfile --prod --filter @levi/worker...
+COPY packages/core packages/core
+COPY packages/db packages/db
+COPY packages/github packages/github
 COPY apps/worker apps/worker
 
 # Runs the TypeScript directly; Node removes the types.

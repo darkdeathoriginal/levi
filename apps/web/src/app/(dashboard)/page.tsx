@@ -1,0 +1,55 @@
+import { isMoving, productionHost } from '@levi/core';
+import { listProjects } from '@levi/db';
+import Link from 'next/link';
+import { AutoRefresh } from '../../components/auto-refresh.tsx';
+import { StateBadge } from '../../components/state-badge.tsx';
+import { repoName, timeAgo } from '../../lib/format.ts';
+import { server } from '../../lib/server.ts';
+import { requireUser } from '../../lib/session.ts';
+
+export default async function ProjectsPage() {
+  await requireUser();
+  const { db, domain, appUrl } = server();
+  const projects = await listProjects(db);
+  return (
+    <>
+      <AutoRefresh active={projects.some((p) => p.latest && isMoving(p.latest.state))} />
+      <div className="mb-5 flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Projects</h1>
+        <Link href="/new" className="button button-primary">
+          New project
+        </Link>
+      </div>
+      {projects.length === 0 ? (
+        <div className="panel px-6 py-12 text-center">
+          <p className="font-medium">No projects yet</p>
+          <p className="mt-1 text-muted">Add a Git repository with a React or Next.js app to deploy it.</p>
+        </div>
+      ) : (
+        <ul className="panel divide-y divide-dashed divide-line">
+          {projects.map(({ project, latest }) => (
+            <li key={project.id} className="relative flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-4 hover:bg-page/60">
+              <div className="min-w-0 flex-1 basis-60">
+                <Link href={`/projects/${project.slug}`} className="font-semibold after:absolute after:inset-0">
+                  {project.slug}
+                </Link>
+                <p className="truncate text-sm text-muted">{repoName(project.repoUrl)}</p>
+              </div>
+              {project.productionDeploymentId ? (
+                <a href={appUrl(productionHost(project.slug, domain))} target="_blank" rel="noreferrer" className="link relative text-sm">
+                  {productionHost(project.slug, domain)}
+                </a>
+              ) : (
+                <span className="text-sm text-muted">Not live yet</span>
+              )}
+              <div className="w-36 text-right">
+                {latest && <StateBadge state={latest.state} />}
+                {latest && <p className="text-[13px] text-muted">{timeAgo(latest.createdAt)}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

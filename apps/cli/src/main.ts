@@ -1,26 +1,33 @@
-// Local command line for phase 1, until there is a dashboard. It only talks to the database.
-import { branchHost, deploymentHost, isFinished, parseMasterKey, productionHost } from '@levi/core';
+// Local command line. It only talks to the database; the worker does the work.
+import { createAuth } from '@levi/auth';
+import { branchHost, deploymentHost, isFinished, productionHost } from '@levi/core';
 import {
+  allowEmail,
   connect,
   createDeployment,
   createProject,
   type Db,
   findDeployment,
   findProject,
+  listAllowedEmails,
   loadEverything,
   type Project,
   readLog,
   requestProjectDeletion,
   requestPromotion,
+  revokeEmail,
   setAutoPromote,
   setEnvVar,
 } from '@levi/db';
-import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-import { parseArgs, parseEnv } from 'node:util';
+import { parseArgs } from 'node:util';
+import { localStack, type Stack } from './local-stack.ts';
 
 const USAGE = `Usage: pnpm levi <command>
+
+  login <email>                                                        allow someone and print a one-time sign-in link
+  users                                                                show who may sign in
+  revoke <email>                                                       take access away
 
   deploy <repo-url> --name <project> [--branch main] [--root folder]   create a project and deploy it
   deploy --name <project> [--branch name]                              deploy an existing project again
@@ -30,22 +37,6 @@ const USAGE = `Usage: pnpm levi <command>
   auto-promote <project> on|off                                        let new deployments go live
   env <project> NAME=value [--preview]                                 set an env var for later deployments
   delete <project>                                                     remove a project and its containers`;
-
-const infra = (file: string) => fileURLToPath(new URL(`../../../infra/${file}`, import.meta.url));
-
-/** The same settings as the local stack, read from infra/. */
-export function localStack() {
-  if (!existsSync(infra('.env'))) throw new Error('Run "pnpm stack:up" first');
-  const env = { ...parseEnv(readFileSync(infra('.env'), 'utf8')), ...process.env };
-  return {
-    databaseUrl: `postgres://levi:${env.POSTGRES_PASSWORD}@127.0.0.1:${env.LEVI_DB_PORT ?? 5544}/levi`,
-    key: parseMasterKey(readFileSync(infra('secrets/master.key'), 'utf8')),
-    domain: env.LEVI_APPS_DOMAIN ?? 'localhost',
-    port: Number(env.LEVI_HTTP_PORT ?? 8080),
-  };
-}
-
-type Stack = ReturnType<typeof localStack>;
 
 async function main(db: Db, stack: Stack): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -132,6 +123,20 @@ async function main(db: Db, stack: Stack): Promise<void> {
       console.log('Saved. It applies from the next deployment.');
       return;
     }
+    case 'login': {
+      const email = await allowEmail(db, args[0] ?? '');
+      let link: string | undefined;
+      const auth = createAuth({ db, masterKey: stack.key, baseUrl: stack.dashboardUrl, onSignInLink: (url) => (link = url) });
+      await auth.api.signInMagicLink({ body: { email, callbackURL: '/' }, headers: new Headers() });
+      console.log(`Open this link to sign in. It works once, for 10 minutes:\n\n${link}`);
+      return;
+    }
+    case 'users':
+      for (const email of await listAllowedEmails(db)) console.log(email);
+      return;
+    case 'revoke':
+      console.log((await revokeEmail(db, args[0] ?? '')) ? 'Access removed.' : 'That address had no access.');
+      return;
     case 'delete':
       await requestProjectDeletion(db, (await project(args[0])).id);
       console.log('Deleting; the worker removes its containers and images.');
@@ -158,17 +163,15 @@ async function follow(db: Db, id: string) {
   }
 }
 
-if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
+try {
+  const stack = localStack();
+  const { db, pool } = connect(stack.databaseUrl);
   try {
-    const stack = localStack();
-    const { db, pool } = connect(stack.databaseUrl);
-    try {
-      await main(db, stack);
-    } finally {
-      await pool.end();
-    }
-  } catch (error) {
-    console.error((error as Error).message);
-    process.exitCode = 1;
+    await main(db, stack);
+  } finally {
+    await pool.end();
   }
+} catch (error) {
+  console.error((error as Error).message);
+  process.exitCode = 1;
 }
