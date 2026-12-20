@@ -4,7 +4,7 @@ import path from 'node:path';
 export default {
   output: 'standalone',
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
-  transpilePackages: ['@levi/auth', '@levi/core', '@levi/db', '@levi/github'],
+  transpilePackages: ['@levi/auth', '@levi/core', '@levi/db', '@levi/github', '@levi/telemetry'],
   // "pnpm typecheck" covers this app together with the packages.
   typescript: { ignoreBuildErrors: true },
   poweredByHeader: false,

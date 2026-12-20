@@ -1,4 +1,5 @@
 import { parseMasterKey } from '@levi/core';
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 function required(name: string): string {
@@ -14,9 +15,14 @@ function number(name: string, fallback: number): number {
 }
 
 export function loadConfig() {
+  const masterKey = parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8'));
   return {
     databaseUrl: required('LEVI_DATABASE_URL'),
-    masterKey: parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8')),
+    masterKey,
+    logsUrl: required('LEVI_LOGS_URL'),
+    metricsUrl: required('LEVI_METRICS_URL'),
+    // Apps share a network with Traefik, so the name has to be one they cannot guess.
+    metricsHost: `${createHmac('sha256', masterKey).update('traefik metrics').digest('hex').slice(0, 40)}.levi.invalid`,
     /** Apps are served at <name>.<domain>. */
     domain: required('LEVI_APPS_DOMAIN'),
     dashboardUrl: new URL(required('LEVI_DASHBOARD_URL')).origin,

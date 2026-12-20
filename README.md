@@ -3,8 +3,8 @@
 A deployment platform for React and Next.js apps that runs on your own server. Give it a Git repository and it
 builds the app, checks that it answers, and puts it at a URL. If a build or a start fails, the old version stays live.
 
-Phases 1 to 3 work locally: deployments, the dashboard and the GitHub connection. Phase 4 prepares Levi for a server:
-see [SERVER.md](SERVER.md). The rest is in [PLAN.md](PLAN.md).
+It deploys from GitHub, gives every pull request a preview, and shows each app's logs and metrics. To run it on a server,
+see [SERVER.md](SERVER.md). How it works inside, and what could come next, is in [PLAN.md](PLAN.md).
 
 ## Start
 
@@ -61,6 +61,16 @@ On your own computer, GitHub cannot reach Levi. Levi then asks GitHub for news e
 Preview links in comments only open on the computer that runs Levi. If GitHub does not accept the placeholder address
 `https://levi.invalid/webhook` for the app, set `LEVI_WEBHOOK_URL` to an address of yours that is public.
 
+## Logs and metrics
+
+**Logs** shows what an app prints, a few seconds after it happens. Search finds text anywhere in a line, in any case. Lines
+from the error output are marked, and **Errors only** shows nothing else. Build logs are on the page of each deployment.
+
+**Metrics** shows requests, server errors, response times, processor and memory, for production or for one deployment.
+"Server errors" are answers with status 500 and above. 100% processor is one full core, which is also an app's limit.
+
+Logs are kept for 7 days and at most 5 GB, metrics for 30 days. Deleting a project deletes both.
+
 ## People
 
 Everyone who may sign in can manage every project. `pnpm levi users` lists them, and `pnpm levi revoke <email>` takes
@@ -80,11 +90,25 @@ Put these in `infra/.env`, then run `pnpm stack:up` again.
 | `LEVI_BUILD_MEMORY_MB` | 4096 | Memory for all builds together. Set when the builder is first created; to change it later, run `docker rm -f buildx_buildkit_levi0` first |
 | `LEVI_DISK_WARN_PERCENT`, `LEVI_DISK_STOP_PERCENT` | 85, 95 | When Levi warns about the disk, and when it stops building |
 | `LEVI_ALERT_URL` | None | A Slack or Discord webhook for these warnings |
+| `LEVI_LOG_DAYS`, `LEVI_LOG_SPACE` | 7, 5GB | How long app logs are kept, and how much space they may use |
+| `LEVI_METRICS_DAYS` | 30 | How long metrics are kept |
 | `LEVI_HTTP_PORT` | 8080 | Local port for the dashboard and the apps |
 | `LEVI_DASHBOARD_URL` | `http://levi.localhost:8080` | Public address of the dashboard |
 | `LEVI_WEBHOOK_URL` | From the dashboard address | Where GitHub sends events, if it differs |
 | `LEVI_GITHUB_URL`, `LEVI_GITHUB_API_URL` | github.com | For a GitHub Enterprise server |
 | `LEVI_DB_PORT` | 5544 | Local port for the database |
+
+### If Docker Desktop freezes
+
+Docker Desktop sends what the worker asks Docker from its virtual machine to Windows and back, and older versions can get
+stuck there under load: every `docker` command then hangs. Add this line to `infra/.env` to use the direct way, and run
+`pnpm stack:up` again. It is for Docker Desktop only.
+
+```
+LEVI_DOCKER_SOCKET=/var/run/docker.sock.raw
+```
+
+To get a frozen Docker Desktop going again, quit it, run `wsl --shutdown`, and start it.
 
 ## Test
 
@@ -98,7 +122,8 @@ pnpm test:e2e
 
 The first checks the rules in a second or two. The second deploys every app in `fixtures/` through the running stack and
 uses the dashboard in Chrome, which must be installed. It stops and restarts Levi's containers on the way, and only
-deletes projects whose name starts with `e2e-`. Add `dashboard`, `github`, `server` or `deploy.e2e` to run one part.
+deletes projects whose name starts with `e2e-`. Add `dashboard`, `github`, `telemetry`, `server` or `deploy.e2e` to run
+one part.
 The GitHub part uses a simulated GitHub and leaves a real connection alone.
 
 `pnpm dev:web` runs the dashboard with hot reload at `http://localhost:3100`, against the same database. To sign in there,
@@ -111,6 +136,7 @@ set `LEVI_DASHBOARD_URL` to that address when you run `pnpm levi login`.
 | `packages/core` | Rules without side effects: detection, Dockerfile, names, routes, promotion, encryption |
 | `packages/db` | Tables, migrations, queries |
 | `packages/github` | GitHub client, webhook checks, pull request comment |
+| `packages/telemetry` | Reads and stores app logs and metrics |
 | `packages/auth` | Sign-in, shared by the dashboard and the command line |
 | `apps/web` | The dashboard. It only writes to the database |
 | `apps/worker` | The only process with Docker access: builds, starts, switches, repairs |

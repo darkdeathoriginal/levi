@@ -17,17 +17,26 @@ export async function publishRoutes(config: Config, routes: RouteFile): Promise<
     await rename(temporary, file);
   }
   const deadline = Date.now() + CONFIRM_MS;
-  while ((await statusFor(config.proxyUrl, routes.probeHost)) !== 418) {
+  while ((await ask(config.proxyUrl, routes.probeHost))?.status !== 418) {
     if (Date.now() > deadline) throw new Error('Traefik did not load the new routes');
     await sleep(100);
   }
 }
 
-function statusFor(proxy: URL, host: string): Promise<number | undefined> {
+/** Traefik's counters, in Prometheus' text format. */
+export async function proxyMetrics(config: Config): Promise<string> {
+  const answer = await ask(config.proxyUrl, config.metricsHost);
+  if (answer?.status !== 200) throw new Error(`Traefik's counters are not available (${answer?.status ?? 'no answer'})`);
+  return answer.body;
+}
+
+function ask(proxy: URL, host: string): Promise<{ status: number | undefined; body: string } | undefined> {
   return new Promise((resolve) => {
     const request = http.get(proxy, { headers: { host }, agent: false, timeout: 2_000 }, (response) => {
-      response.resume();
-      resolve(response.statusCode);
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.on('error', () => resolve(undefined));
+      response.on('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
     });
     request.on('timeout', () => request.destroy());
     request.on('error', () => resolve(undefined));

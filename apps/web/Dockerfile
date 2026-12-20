@@ -7,6 +7,7 @@ COPY packages/auth/package.json packages/auth/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/github/package.json packages/github/
+COPY packages/telemetry/package.json packages/telemetry/
 COPY apps/cli/package.json apps/cli/
 COPY apps/web/package.json apps/web/
 RUN --mount=type=cache,id=levi-pnpm,target=/pnpm-store pnpm install --store-dir /pnpm-store --frozen-lockfile --filter @levi/web...

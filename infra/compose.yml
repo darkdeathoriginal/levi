@@ -24,6 +24,11 @@ services:
       - --providers.file.directory=/routes
       - --providers.file.watch=true
       - --providers.providersThrottleDuration=200ms
+      # Counts requests for each app. Served to the worker only, at a name that apps do not know.
+      - --metrics.prometheus=true
+      - --metrics.prometheus.manualRouting=true
+      - --metrics.prometheus.addEntryPointsLabels=false
+      - --metrics.prometheus.buckets=0.01,0.025,0.05,0.1,0.25,0.5,1,2.5,5,10
       - --global.sendAnonymousUsage=false
       - --global.checkNewVersion=false
     volumes: [routes:/routes:ro]
@@ -51,6 +56,8 @@ services:
       LEVI_GITHUB_API_URL: ${LEVI_GITHUB_API_URL:-https://api.github.com}
       LEVI_DASHBOARD_UPSTREAM: http://web:3000
       LEVI_PROXY_URL: http://traefik:8082
+      LEVI_LOGS_URL: http://logs:9428
+      LEVI_METRICS_URL: http://metrics:8428
       LEVI_ROUTES_DIR: /routes
       LEVI_WORK_DIR: /work
       LEVI_BUILD_SLOTS: ${LEVI_BUILD_SLOTS:-1}
@@ -60,7 +67,7 @@ services:
       LEVI_ALERT_URL: ${LEVI_ALERT_URL:-}
     secrets: [master_key]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${LEVI_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - routes:/routes
       - work:/work
     networks: [control]
@@ -86,6 +93,8 @@ services:
       LEVI_GITHUB_URL: ${LEVI_GITHUB_URL:-https://github.com}
       LEVI_GITHUB_API_URL: ${LEVI_GITHUB_API_URL:-https://api.github.com}
       LEVI_APPS_DOMAIN: ${LEVI_APPS_DOMAIN:-localhost}
+      LEVI_LOGS_URL: http://logs:9428
+      LEVI_METRICS_URL: http://metrics:8428
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     secrets: [master_key]
@@ -94,6 +103,33 @@ services:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s
       retries: 20
+
+  # What apps print. The oldest days go first when the time or the space is used up.
+  logs:
+    image: victoriametrics/victoria-logs:v1.56.0
+    restart: unless-stopped
+    command:
+      - -storageDataPath=/data
+      - -retentionPeriod=${LEVI_LOG_DAYS:-7}d
+      - -retention.maxDiskSpaceUsageBytes=${LEVI_LOG_SPACE:-5GB}
+      - -memory.allowedBytes=256MB
+      - -delete.enable=true
+    mem_limit: 768m
+    volumes: [logs:/data]
+    networks: [control]
+
+  # Requests, processor time and memory of each app.
+  metrics:
+    image: victoriametrics/victoria-metrics:v1.158.0
+    restart: unless-stopped
+    command:
+      - -storageDataPath=/data
+      - -retentionPeriod=${LEVI_METRICS_DAYS:-30}d
+      - -memory.allowedBytes=256MB
+      - -storage.minFreeDiskSpaceBytes=1GB
+    mem_limit: 768m
+    volumes: [metrics:/data]
+    networks: [control]
 
   # Only started by the "levi" command on a server.
   cli:
@@ -117,6 +153,8 @@ volumes:
   postgres:
   routes:
   work:
+  logs:
+  metrics:
 
 secrets:
   master_key:

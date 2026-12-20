@@ -55,7 +55,8 @@ For another DNS provider, give its name from
 ## Backups
 
 Every night the database goes to `infra/backups`, and the newest 14 are kept. They contain projects, settings,
-deployments, logs and encrypted variables, but not the apps: those are built again from Git.
+deployments, build logs and encrypted variables, but not the apps: those are built again from Git. What apps printed and
+their metrics are not in a backup either.
 
 These files are on the same disk as everything else. To keep copies elsewhere, create an executable
 `infra/after-backup.sh`. It gets the path of each new backup. With [rclone](https://rclone.org), for example:

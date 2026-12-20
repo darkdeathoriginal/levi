@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
 /** Reloads the page's data while something is in progress. Does nothing in a hidden tab. */
-export function AutoRefresh({ active }: { active: boolean }) {
+export function AutoRefresh({ active, every = 2_000 }: { active: boolean; every?: number }) {
   const router = useRouter();
   useEffect(() => {
     if (!active) return;
@@ -13,8 +13,8 @@ export function AutoRefresh({ active }: { active: boolean }) {
       // Ask first: a refresh while the dashboard restarts would replace this page with an error page.
       const answer = await fetch('/icon.svg', { method: 'HEAD', cache: 'no-store' }).catch(() => undefined);
       if (answer?.ok) router.refresh();
-    }, 2_000);
+    }, every);
     return () => clearInterval(timer);
-  }, [active, router]);
+  }, [active, every, router]);
   return null;
 }

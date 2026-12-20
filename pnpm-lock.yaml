@@ -44,6 +44,9 @@ importers:
       '@levi/github':
         specifier: workspace:*
         version: link:../../packages/github
+      '@levi/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       better-auth:
         specifier: ^1.7.31
         version: 1.7.31(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1))(next@16.5.3(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@22.20.8)(vite@8.4.4(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)))
@@ -90,6 +93,9 @@ importers:
       '@levi/github':
         specifier: workspace:*
         version: link:../../packages/github
+      '@levi/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       dockerode:
         specifier: ^5.0.1
         version: 5.0.1
@@ -156,6 +162,8 @@ importers:
       '@levi/db':
         specifier: workspace:*
         version: link:../db
+
+  packages/telemetry: {}
 
 packages:
 

@@ -27,9 +27,15 @@ export default async function ProjectLayout({ params, children }: Props & { chil
           )}
           {project.githubRepoId !== null && <span className="text-sm text-muted"> · deploys on every push</span>}
         </div>
-        <nav className="flex gap-5 text-sm font-medium" aria-label="Project">
+        <nav className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium" aria-label="Project">
           <Link href={`/projects/${project.slug}`} className="hover:text-denim">
             Deployments
+          </Link>
+          <Link href={`/projects/${project.slug}/logs`} className="hover:text-denim">
+            Logs
+          </Link>
+          <Link href={`/projects/${project.slug}/metrics`} className="hover:text-denim">
+            Metrics
           </Link>
           <Link href={`/projects/${project.slug}/settings`} className="hover:text-denim">
             Settings

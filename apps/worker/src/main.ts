@@ -11,11 +11,14 @@ import { Control } from './control.ts';
 import { deploy } from './deploy.ts';
 import { GithubSync } from './github.ts';
 import { ServerHealth } from './server-health.ts';
+import { Telemetry } from './telemetry.ts';
 
 const READY_FILE = '/tmp/levi-worker-ready';
 const WORKER_LOCK = 7_235_001;
 const RECONCILE_MS = 60_000;
 const HEALTH_MS = 5 * 60_000;
+const FOLLOW_MS = 30_000;
+const MEASURE_MS = 15_000;
 
 const config = loadConfig();
 const shutdown = new AbortController();
@@ -45,7 +48,8 @@ await rm(path.join(config.workDir, 'jobs'), { recursive: true, force: true });
 for (const d of await recoverInterrupted(db, config.maxAttempts)) console.log(`Deployment ${d.id} was interrupted while ${d.state}`);
 
 const containers = new Containers(config);
-const control = new Control(config, db, containers, signal);
+const telemetry = new Telemetry(config, db, containers, signal);
+const control = new Control(config, db, containers, telemetry, signal);
 const github = new GithubSync(config, db);
 const health = new ServerHealth(config, db, containers, signal);
 
@@ -93,6 +97,27 @@ const checking = keepRunning('Server check', async () => {
   await health.check();
   await sleep(HEALTH_MS, undefined, { signal });
 });
+const started = new EventEmitter();
+const watching = keepRunning('Container events', async () => {
+  // After a lost connection, look once: something may have started in between.
+  started.emit('start');
+  await containers.watchStarts(() => started.emit('start'), signal);
+  await sleep(1_000, undefined, { signal });
+});
+const following = keepRunning('App logs', async () => {
+  const timer = new AbortController();
+  const stop = AbortSignal.any([timer.signal, signal]);
+  const next = Promise.race([once(started, 'start', { signal: stop }), sleep(FOLLOW_MS, undefined, { signal: stop })]).catch(() => undefined);
+  await telemetry.followNew();
+  await next;
+  timer.abort();
+});
+const measuring = keepRunning('Measurements', async () => {
+  const next = sleep(MEASURE_MS, undefined, { signal });
+  next.catch(() => undefined);
+  await telemetry.measure();
+  await next;
+});
 const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
   keepRunning(`Build slot ${slot + 1}`, async () => {
     const next = idle(10_000);
@@ -112,7 +137,7 @@ for (const name of ['SIGTERM', 'SIGINT'] as const) {
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
-await Promise.all([reconciling, canceling, syncing, checking, ...builders]);
+await Promise.all([reconciling, canceling, syncing, checking, watching, following, measuring, ...builders]);
 session.release(true);
 await pool.end();
 process.exit(0);

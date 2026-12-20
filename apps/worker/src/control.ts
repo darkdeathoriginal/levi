@@ -19,6 +19,7 @@ import {
 import type { Config } from './config.ts';
 import type { AppSpec, Containers } from './containers.ts';
 import { publishRoutes } from './proxy.ts';
+import type { Telemetry } from './telemetry.ts';
 
 /**
  * Makes the running containers and routes match the database. Every change of what is live goes
@@ -28,6 +29,7 @@ export class Control {
   readonly #config: Config;
   readonly #db: Db;
   readonly #containers: Containers;
+  readonly #telemetry: Telemetry;
   readonly #signal: AbortSignal;
   /** When each replaced container was first seen as no longer needed. */
   readonly #retired = new Map<string, number>();
@@ -37,10 +39,11 @@ export class Control {
   #queue: Promise<unknown> = Promise.resolve();
   #drainTimer: NodeJS.Timeout | undefined;
 
-  constructor(config: Config, db: Db, containers: Containers, signal: AbortSignal) {
+  constructor(config: Config, db: Db, containers: Containers, telemetry: Telemetry, signal: AbortSignal) {
     this.#config = config;
     this.#db = db;
     this.#containers = containers;
+    this.#telemetry = telemetry;
     this.#signal = signal;
   }
 
@@ -151,6 +154,13 @@ export class Control {
       for (const d of busy) this.inProgress.get(d.id)!.abort(new Error('The project was deleted'));
       if (busy.length || project.deployments.some((d) => this.#isDraining(d.id))) continue;
       for (const d of project.deployments) if (d.image && tags.has(d.image)) await this.#containers.removeImage(d.image);
+      try {
+        await this.#telemetry.forget(project.id);
+      } catch (error) {
+        // The project stays until everything about it can be deleted. The next run tries again.
+        console.error(`${project.slug}: deleting its logs failed:`, (error as Error).message);
+        continue;
+      }
       await removeProject(this.#db, project.id);
       console.log(`${project.slug}: deleted`);
     }

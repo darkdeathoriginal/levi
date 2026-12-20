@@ -50,7 +50,7 @@ The dashboard layout (project list, project page, deployment log page, settings)
 | Queue | The `deployments` table itself | A queued row is the job, so the two can never disagree after a crash. No Redis or queue library |
 | Sign-in | Better Auth: GitHub, or a one-time link from the command line; email allowlist | No passwords to store, and it works before GitHub is set up |
 | Proxy | Traefik v3, file provider | Built-in wildcard certificates (DNS-01) and request metrics; does not need the Docker socket |
-| Logs / metrics | VictoriaLogs / VictoriaMetrics | Each is one container with built-in retention |
+| Logs / metrics | VictoriaLogs / VictoriaMetrics | Each is one container with built-in retention. The worker collects for both, so nothing else needs Docker access |
 
 Two Docker networks: `control` (Postgres, web, worker, logs, metrics) and `apps` (deployed apps). Only Traefik joins both, so a deployed app cannot reach the database.
 
@@ -147,7 +147,7 @@ Each phase ends with something you can use.
 **Phase 4 (built, still to be run on a real server): the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.
 *Done when:* a push reaches a real HTTPS URL, the server survives a reboot, and a backup has been restored successfully once.
 
-**Phase 5: logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment. Retention: 7 days for logs, 30 for metrics, with a disk cap.
+**Phase 5 (done): logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment. Retention: 7 days for logs, 30 for metrics, with a disk cap.
 *Done when:* an error thrown in a deployed app is findable in the dashboard within seconds.
 
 **Later:** custom domains, idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).

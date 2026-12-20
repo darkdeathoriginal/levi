@@ -13,6 +13,9 @@
   --copper: light-dark(#a3541f, #e0955c);
   --good: light-dark(#1e7145, #6cc795);
   --bad: light-dark(#b02a37, #f08a93);
+  /* Data series, in fixed order. Checked for colour blindness and contrast on both panel colours. */
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
 }
 
 @theme inline {

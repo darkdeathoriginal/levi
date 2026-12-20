@@ -1,5 +1,8 @@
 import { APP_PORT, containerName, type EnvVars, type RuntimeKind } from '@levi/core';
+import { dockerSince } from '@levi/telemetry';
 import Docker from 'dockerode';
+import type { Readable } from 'node:stream';
+import { Agent } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Config } from './config.ts';
 
@@ -41,7 +44,9 @@ function demux(data: Buffer): string {
 }
 
 export class Containers {
-  readonly #docker = new Docker();
+  // Reuses connections. The worker asks Docker something every few seconds, and on Docker Desktop each new
+  // connection is expensive.
+  readonly #docker = new Docker({ agent: new Agent({ keepAlive: true, maxFreeSockets: 4 }) } as Docker.DockerOptions);
   readonly #config: Config;
 
   constructor(config: Config) {
@@ -128,6 +133,35 @@ export class Containers {
     } catch {
       return '';
     }
+  }
+
+  /** Calls back whenever one of Levi's containers starts, also when Docker restarts it. Ends with the connection. */
+  async watchStarts(onStart: () => void, signal: AbortSignal): Promise<void> {
+    const filters = { type: ['container' as const], event: ['start'], label: [`${LABEL}=1`] };
+    const stream = (await this.#docker.getEvents({ filters })) as unknown as Readable;
+    const stop = () => stream.destroy();
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      await new Promise<void>((resolve) => stream.on('data', onStart).once('close', resolve).once('end', resolve).once('error', () => resolve()));
+    } finally {
+      signal.removeEventListener('abort', stop);
+      stream.destroy();
+    }
+  }
+
+  /** What the app prints, from a point in time on, until the container stops. */
+  async followLogs(id: string, since: string | undefined): Promise<Readable> {
+    const options = { follow: true as const, stdout: true, stderr: true, timestamps: true, since: (since ? dockerSince(since) : 0) as number };
+    return (await this.#docker.getContainer(id).logs(options)) as unknown as Readable;
+  }
+
+  /** Processor time used so far, and the memory in use without what the system could take back at once. */
+  async usage(id: string): Promise<{ cpuSeconds: number; memory: number; memoryLimit: number } | undefined> {
+    const stats = await this.#docker.getContainer(id).stats({ stream: false, 'one-shot': true });
+    const { usage, limit, stats: detail } = stats.memory_stats;
+    if (!usage) return undefined; // it has just stopped
+    const reclaimable = detail.inactive_file ?? (detail as { total_inactive_file?: number }).total_inactive_file ?? 0;
+    return { cpuSeconds: stats.cpu_stats.cpu_usage.total_usage / 1e9, memory: Math.max(0, usage - reclaimable), memoryLimit: limit };
   }
 
   /** Stops with a grace period, then removes. Does nothing if it is already gone. */

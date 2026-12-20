@@ -10,6 +10,7 @@
     "@levi/core": "workspace:*",
     "@levi/db": "workspace:*",
     "@levi/github": "workspace:*",
+    "@levi/telemetry": "workspace:*",
     "dockerode": "^5.0.1"
   },
   "devDependencies": {

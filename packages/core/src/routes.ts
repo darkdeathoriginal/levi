@@ -48,6 +48,8 @@ export interface RouteOptions {
   dashboard: { host: string; url: string };
   /** Traefik's public entry point: "web", or "websecure" on a server with certificates. */
   entryPoint: string;
+  /** A secret name that Traefik's own counters are served at, for the worker only. */
+  metricsHost: string;
 }
 
 /** Only reachable inside Docker's networks. It tells the worker which routes are in use. */
@@ -56,7 +58,7 @@ const PROBE_ENTRY_POINT = 'probe';
 /** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
 export function renderRoutes(
   projects: readonly RoutedProject[],
-  { domain, dashboard, entryPoint }: RouteOptions,
+  { domain, dashboard, entryPoint, metricsHost }: RouteOptions,
 ): RouteFile {
   const routers: Record<string, unknown> = {
     // A high priority, so no app can ever take the dashboard's address.
@@ -66,6 +68,7 @@ export function renderRoutes(
       service: 'levi-dashboard',
       priority: 10_000,
     },
+    'levi-metrics': { rule: `Host(\`${metricsHost}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: 'prometheus@internal' },
   };
   const services: Record<string, unknown> = {
     'levi-dashboard': { loadBalancer: { servers: [{ url: dashboard.url }] } },

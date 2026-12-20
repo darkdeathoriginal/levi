@@ -2,6 +2,7 @@ import { type Auth, createAuth } from '@levi/auth';
 import { parseMasterKey, publicUrl } from '@levi/core';
 import { connect, loadGithubApp } from '@levi/db';
 import { GithubClient } from '@levi/github';
+import { LogStore, MetricStore } from '@levi/telemetry';
 import { readFileSync } from 'node:fs';
 
 function required(name: string): string {
@@ -52,6 +53,8 @@ function create() {
     githubApp,
     githubClient,
     githubLogin,
+    logs: new LogStore(required('LEVI_LOGS_URL')),
+    metrics: new MetricStore(required('LEVI_METRICS_URL')),
     auth,
     domain: required('LEVI_APPS_DOMAIN'),
     repoOptions: { allowFile: process.env.LEVI_ALLOW_FILE_REPOS === '1', githubUrl },

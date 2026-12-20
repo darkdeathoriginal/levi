@@ -292,6 +292,15 @@ export async function findDeployment(db: Db, id: string): Promise<Deployment | u
   return deployment;
 }
 
+/** Which project each deployment belongs to. */
+export async function deploymentOwners(db: Db, ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select({ id: deployments.id, project: deployments.projectId, target: deployments.target })
+    .from(deployments)
+    .where(inArray(deployments.id, ids));
+}
+
 /** Takes the oldest queued deployment. SKIP LOCKED lets several build slots ask at the same time. */
 export async function claimDeployment(db: Db): Promise<{ deployment: Deployment; project: Project } | undefined> {
   return db.transaction(async (tx) => {

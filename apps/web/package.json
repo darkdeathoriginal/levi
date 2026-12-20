@@ -12,6 +12,7 @@
     "@levi/core": "workspace:*",
     "@levi/db": "workspace:*",
     "@levi/github": "workspace:*",
+    "@levi/telemetry": "workspace:*",
     "better-auth": "^1.7.31",
     "next": "16.5.3",
     "react": "19.3.1",

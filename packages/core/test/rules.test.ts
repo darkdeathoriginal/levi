@@ -112,7 +112,7 @@ describe('hostnames', () => {
 });
 
 describe('routes', () => {
-  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, entryPoint: 'websecure' };
+  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, entryPoint: 'websecure', metricsHost: 'm.invalid' };
   const shop: RoutedProject = {
     slug: 'shop',
     productionBranch: 'main',

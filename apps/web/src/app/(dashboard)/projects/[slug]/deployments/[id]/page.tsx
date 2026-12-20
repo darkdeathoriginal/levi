@@ -91,10 +91,20 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
         {deployment.state === 'canceled' && <p className="seam mt-4 pt-4 text-sm text-muted">{deployment.error}</p>}
       </section>
       {deployment.state !== 'waiting' && <LogViewer deploymentId={id} />}
-      <p className="text-sm">
+      <p className="flex gap-5 text-sm">
         <Link href={`/projects/${slug}`} className="link">
           All deployments
         </Link>
+        {deployment.state === 'ready' && (
+          <>
+            <Link href={`/projects/${slug}/logs?deployment=${id}`} className="link">
+              What this version printed
+            </Link>
+            <Link href={`/projects/${slug}/metrics?deployment=${id}`} className="link">
+              Its metrics
+            </Link>
+          </>
+        )}
       </p>
     </div>
   );
