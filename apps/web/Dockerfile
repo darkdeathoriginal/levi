@@ -20,6 +20,7 @@ RUN pnpm --filter @levi/web build
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+LABEL levi.part=platform
 WORKDIR /levi
 COPY --from=build --chown=node:node /levi/apps/web/.next/standalone ./
 COPY --from=build --chown=node:node /levi/apps/web/.next/static apps/web/.next/static

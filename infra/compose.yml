@@ -20,6 +20,8 @@ services:
     restart: unless-stopped
     command:
       - --entryPoints.web.address=:80
+      # Behind a tunnel, its word counts for how a visitor connected, or apps would think it was without HTTPS.
+      - --entryPoints.web.forwardedHeaders.insecure=${LEVI_TRUST_PROXY:-false}
       - --entryPoints.probe.address=:8082 # for the worker, not published
       - --providers.file.directory=/routes
       - --providers.file.watch=true

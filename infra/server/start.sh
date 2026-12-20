@@ -11,6 +11,6 @@ compose build web
 compose --profile cli build cli
 say "Starting"
 compose up --detach --wait
-# The images that were just replaced.
-docker image prune --force >/dev/null
+# The images that were just replaced. Only Levi's own: others may use this server too.
+docker image prune --force --filter label=levi.part=platform >/dev/null
 echo "Levi is running"

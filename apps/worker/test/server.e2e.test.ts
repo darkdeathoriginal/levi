@@ -189,6 +189,29 @@ it('serves the dashboard and every app with a trusted wildcard certificate', asy
   expect(await hello()).toBe('a static file\n');
 });
 
+it('works behind a tunnel: closed to the outside, and apps know that visitors use HTTPS', async () => {
+  await push(`${PREFIX}tunnel`, 'next16');
+  await deployOk(await newProject('tunnel'));
+  const ask = async (port: number, name: string, path: string) =>
+    (await run('curl', ['-s', '-m', '10', '-w', ' %{http_code}', '-H', `Host: ${name}`, '-H', 'X-Forwarded-Proto: https', `http://127.0.0.1:${port}${path}`])).stdout;
+  const proto = '/api/print?header=x-forwarded-proto';
+  // Without a tunnel, a visitor could claim anything.
+  expect(await ask(stack.port, `${PREFIX}tunnel.${stack.domain}`, proto)).toBe('http 200');
+
+  await up(['infra/compose.tunnel.yml'], {
+    LEVI_DASHBOARD_URL: 'https://levi.example.test',
+    LEVI_APPS_DOMAIN: 'example.test',
+    LEVI_TRUST_PROXY: 'true',
+    LEVI_TUNNEL_PORT: '18880',
+  });
+  await waitFor('the routes', async () => (await ask(18880, `${PREFIX}tunnel.example.test`, proto)) === 'https 200');
+  expect(await ask(18880, 'levi.example.test', '/login')).toMatch(/Sign in to Levi[^]* 200$/);
+  expect(await ask(18880, 'other.example.test', '/')).toMatch(/ 404$/);
+  const ports = await docker('ps', '--filter', 'label=com.docker.compose.project=levi', '--format', '{{.Ports}}');
+  expect([...ports.matchAll(/([\d.:[\]]+)->/g)].map((m) => m[1])).toEqual(['127.0.0.1:18880']);
+  await normal();
+});
+
 it('warns when the disk is nearly full, stops builds, and says when it is solved', async () => {
   const script = `require('http').createServer((q, r) => { let b = ''; q.on('data', (d) => b += d); q.on('end', () => { console.log(b); r.end(); }); }).listen(80)`;
   await docker('run', '-d', '--name', ALERTS, '--network', 'levi_control', 'node:22-bookworm', 'node', '-e', script);

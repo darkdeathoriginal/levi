@@ -21,4 +21,5 @@ COPY apps/worker apps/worker
 
 # Runs the TypeScript directly; Node removes the types.
 ENV NODE_ENV=production NODE_NO_WARNINGS=1
+LABEL levi.part=platform
 CMD ["node", "apps/worker/src/main.ts"]

@@ -39,6 +39,39 @@ For another DNS provider, give its name from
 [Traefik's list](https://doc.traefik.io/traefik/https/acme/#providers), and first write its keys to `infra/dns.env` as
 `NAME=value`.
 
+## On a server you already use, behind a tunnel
+
+If the server also runs other programs and is reached through a tunnel, such as Cloudflare Tunnel, use:
+
+```sh
+sudo /opt/levi/infra/server/install.sh --tunnel
+```
+
+Levi then opens no port to the internet, and leaves the firewall, Docker's settings and other containers alone. Docker with
+Compose and buildx has to be there already. Builds get a low priority, so that other programs go first.
+
+Cloudflare's free certificates cover `shop.example.com`, but not `shop.apps.example.com`. So give `example.com` as the
+domain for apps. Names that you use for something else keep working, as long as their rules come first:
+
+```yaml
+ingress:
+  - hostname: something-else.example.com
+    service: http://localhost:3000
+  - hostname: levi.example.com
+    service: http://localhost:8880
+  - hostname: "*.example.com"
+    service: http://localhost:8880
+  - service: http_status:404
+```
+
+`levi.example.com` and `*.example.com` also need DNS records that point to the tunnel.
+
+## What cannot move to Levi yet
+
+- **Apps that keep files**, such as an SQLite database or uploads. Each deployment starts with an empty disk.
+- **Node servers that are not Next.js**, such as Express or WebSocket servers.
+- Apps that reach something on the server through `localhost`. Inside Levi, `localhost` is the app itself.
+
 ## The `levi` command
 
 | Command | Does |

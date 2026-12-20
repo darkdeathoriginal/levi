@@ -13,5 +13,6 @@ COPY packages/core packages/core
 COPY packages/db packages/db
 COPY apps/cli apps/cli
 ENV NODE_ENV=production NODE_NO_WARNINGS=1
+LABEL levi.part=platform
 USER node
 ENTRYPOINT ["node", "apps/cli/src/main.ts"]

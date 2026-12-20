@@ -1,0 +1,28 @@
+# Additions for a server that is shared with other programs and reached through a tunnel, such as Cloudflare Tunnel.
+# The tunnel does HTTPS. Levi only listens on this computer itself, and opens no port to the internet.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  postgres:
+    logging: *logging
+
+  traefik:
+    logging: *logging
+    ports: ["127.0.0.1:${LEVI_TUNNEL_PORT:-8880}:80"]
+
+  worker:
+    logging: *logging
+    environment:
+      LEVI_BACKUP_DIR: /backups
+    volumes: [./backups:/backups:ro]
+
+  web:
+    logging: *logging
+
+  logs:
+    logging: *logging
+
+  metrics:
+    logging: *logging

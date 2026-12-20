@@ -42,7 +42,9 @@ export async function ensureBuilder(config: Config, signal: AbortSignal): Promis
     'docker',
     [
       ...['buildx', 'create', '--name', BUILDER, '--driver', 'docker-container', '--buildkitd-config', settings],
-      ...['--driver-opt', `memory=${memory}`, '--driver-opt', `memory-swap=${memory}`, '--bootstrap'],
+      ...['--driver-opt', `memory=${memory}`, '--driver-opt', `memory-swap=${memory}`],
+      // A quarter of the usual weight: when the processor is busy, running apps go before builds.
+      ...['--driver-opt', 'cpu-shares=256', '--bootstrap'],
     ],
     options,
   );

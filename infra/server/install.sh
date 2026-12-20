@@ -3,6 +3,10 @@
 #
 #   sudo infra/server/install.sh
 #
+# With --tunnel it is for a server that also does other things and is reached through a tunnel, such as Cloudflare
+# Tunnel. It then only adds Levi: it installs nothing else, and does not touch the firewall, Docker's settings or
+# other containers.
+#
 # It asks for what it needs. Answers can also be given as environment variables. Running it again is safe:
 # it keeps existing settings, secrets and data.
 set -euo pipefail
@@ -22,6 +26,16 @@ env_file=$infra/.env
 dns_file=$infra/dns.env
 umask 077
 touch "$env_file"
+tunnel=
+case ${1:-} in
+  --tunnel) tunnel=1 ;;
+  '') if grep -q '^LEVI_OVERLAY=compose.tunnel.yml$' "$env_file"; then tunnel=1; fi ;;
+  *) die "Unknown option: $1" ;;
+esac
+if [ -n "$tunnel" ]; then
+  docker compose version >/dev/null 2>&1 || die "Install Docker with Compose first"
+  docker buildx version >/dev/null 2>&1 || die "Docker's buildx plugin is missing. On Ubuntu: apt-get install docker-buildx"
+fi
 
 setting() { sed -n "s/^$1=//p" "$env_file" | tail -1; }
 save() {
@@ -44,12 +58,23 @@ ask() {
 host_name='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
 say "Settings"
 ask LEVI_DASHBOARD_HOST "$host_name" "Address of the dashboard, such as levi.example.com"
-ask LEVI_APPS_DOMAIN "$host_name" "Domain for apps, such as apps.example.com (an app is then shop.apps.example.com)"
+if [ -n "$tunnel" ]; then
+  # Cloudflare's free certificates cover one level of names only.
+  ask LEVI_APPS_DOMAIN "$host_name" "Domain for apps, such as example.com (an app is then shop.example.com)"
+else
+  ask LEVI_APPS_DOMAIN "$host_name" "Domain for apps, such as apps.example.com (an app is then shop.apps.example.com)"
+fi
 ask LEVI_ACME_EMAIL '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' "Your email address, to sign in and for certificate notices"
-ask LEVI_DNS_PROVIDER '^[a-z0-9]+$' "DNS provider of the domain, by its name in Traefik's list" cloudflare
+if [ -n "$tunnel" ]; then
+  save LEVI_OVERLAY compose.tunnel.yml
+  save LEVI_TRUST_PROXY true
+  save LEVI_TUNNEL_PORT 8880
+else
+  ask LEVI_DNS_PROVIDER '^[a-z0-9]+$' "DNS provider of the domain, by its name in Traefik's list" cloudflare
+fi
 save LEVI_DASHBOARD_URL "https://$(setting LEVI_DASHBOARD_HOST)"
 
-if [ ! -s "$dns_file" ]; then
+if [ -z "$tunnel" ] && [ ! -s "$dns_file" ]; then
   if [ "$(setting LEVI_DNS_PROVIDER)" = cloudflare ]; then
     token=${CF_DNS_API_TOKEN:-}
     if [ -z "$token" ]; then
@@ -67,51 +92,59 @@ The names are listed at https://doc.traefik.io/traefik/https/acme/#providers"
 fi
 
 # Also if someone wrote them by hand: only root may read these.
-chmod 600 "$env_file" "$dns_file"
+chmod 600 "$env_file"
+if [ -e "$dns_file" ]; then chmod 600 "$dns_file"; fi
 
-say "Installing Docker and system updates"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -qy ca-certificates curl git openssl ufw unattended-upgrades
-if ! command -v docker >/dev/null; then
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" \
-    >/etc/apt/sources.list.d/docker.list
-  chmod a+r /etc/apt/sources.list.d/docker.list
+if [ -z "$tunnel" ]; then
+  say "Installing Docker and system updates"
+  export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -qy docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  apt-get install -qy ca-certificates curl git openssl ufw unattended-upgrades
+  if ! command -v docker >/dev/null; then
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" \
+      >/etc/apt/sources.list.d/docker.list
+    chmod a+r /etc/apt/sources.list.d/docker.list
+    apt-get update -q
+    apt-get install -qy docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  fi
+  if [ ! -e /etc/docker/daemon.json ]; then
+    # Containers keep running while Docker itself is updated.
+    mkdir -p /etc/docker
+    printf '{ "live-restore": true }\n' >/etc/docker/daemon.json
+    chmod a+r /etc/docker/daemon.json
+    systemctl restart docker
+  fi
+  systemctl enable --now docker
+  docker compose version >/dev/null || die "Docker is installed without Compose. Install docker-compose-plugin"
 fi
-if [ ! -e /etc/docker/daemon.json ]; then
-  # Containers keep running while Docker itself is updated.
-  mkdir -p /etc/docker
-  printf '{ "live-restore": true }\n' >/etc/docker/daemon.json
-  chmod a+r /etc/docker/daemon.json
-  systemctl restart docker
-fi
-systemctl enable --now docker
-docker compose version >/dev/null || die "Docker is installed without Compose. Install docker-compose-plugin"
 
-memory_mb=$(($(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo) / 1024))
+# On a shared server, what the other programs use is not available.
+kind=MemTotal
+if [ -n "$tunnel" ]; then kind=MemAvailable; fi
+memory_mb=$(($(sed -n "s/^$kind: *\([0-9]*\).*/\1/p" /proc/meminfo) / 1024))
 free_mb=$(df --output=avail -m / | tail -1)
-[ "$memory_mb" -ge 1800 ] || die "This server has $memory_mb MB of memory. Levi needs at least 2 GB, better 8 GB"
+[ "$memory_mb" -ge 1800 ] || die "This server has $memory_mb MB of memory for Levi. It needs at least 2 GB, better 8 GB"
 [ "$free_mb" -ge 15000 ] || die "Only $free_mb MB of disk are free. Levi needs at least 15 GB, better 80 GB"
 # Half of the memory for builds, between 1.5 and 4 GB. The rest is for running apps.
 half=$((memory_mb / 2))
 save LEVI_BUILD_MEMORY_MB "$((half < 1536 ? 1536 : half > 4096 ? 4096 : half))"
-if [ "$memory_mb" -lt 7500 ] && [ -z "$(swapon --noheadings --show)" ] && [ "$free_mb" -ge 25000 ] && [ ! -e /swapfile ]; then
+if [ -z "$tunnel" ] && [ "$memory_mb" -lt 7500 ] && [ -z "$(swapon --noheadings --show)" ] && [ "$free_mb" -ge 25000 ] && [ ! -e /swapfile ]; then
   say "Adding 4 GB of swap, because memory is short"
   fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
   echo '/swapfile none swap sw 0 0' >>/etc/fstab
 fi
 
-say "Firewall"
-# Every port SSH uses now stays open, or this would lock you out.
-ssh_ports=$({ sshd -T 2>/dev/null | sed -n 's/^port //p'; echo "${SSH_CONNECTION:-}" | awk '{ print $4 }'; } | grep -E '^[0-9]+$' | sort -u || true)
-for port in ${ssh_ports:-22} 80 443; do ufw allow "$port/tcp" >/dev/null; done
-ufw --force enable >/dev/null
-echo "Open: SSH (${ssh_ports:-22}), 80 and 443"
+if [ -z "$tunnel" ]; then
+  say "Firewall"
+  # Every port SSH uses now stays open, or this would lock you out.
+  ssh_ports=$({ sshd -T 2>/dev/null | sed -n 's/^port //p'; echo "${SSH_CONNECTION:-}" | awk '{ print $4 }'; } | grep -E '^[0-9]+$' | sort -u || true)
+  for port in ${ssh_ports:-22} 80 443; do ufw allow "$port/tcp" >/dev/null; done
+  ufw --force enable >/dev/null
+  echo "Open: SSH (${ssh_ports:-22}), 80 and 443"
+fi
 
 say "Secrets"
 save POSTGRES_PASSWORD "$(openssl rand -hex 24)"
@@ -152,8 +185,24 @@ systemctl daemon-reload
 systemctl enable --now levi-backup.timer
 "$here/backup.sh"
 
-say "Waiting for the certificate"
 dashboard=$(setting LEVI_DASHBOARD_HOST)
+if [ -n "$tunnel" ]; then
+  address=http://localhost:$(setting LEVI_TUNNEL_PORT)
+  curl -fsS --max-time 10 --header "Host: $dashboard" "$address/login" >/dev/null || die "Levi runs, but does not answer at $address"
+  say "Levi is ready"
+  cat <<DONE
+Still to do: send these names through your tunnel to $address, before the rule that catches the rest:
+  $dashboard
+  *.$(setting LEVI_APPS_DOMAIN)
+
+Then sign in with: levi login $(setting LEVI_ACME_EMAIL)
+
+Keep a copy of $key somewhere else. Without it, a backup cannot be used.
+DONE
+  exit 0
+fi
+
+say "Waiting for the certificate"
 ready=
 for _ in $(seq 60); do
   # Asks this server directly, so it also works before the DNS records are there.
