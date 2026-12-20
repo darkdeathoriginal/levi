@@ -8,6 +8,7 @@ import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
 import type { Control } from './control.ts';
 import type { GithubSync } from './github.ts';
+import { diskUsedPercent } from './server-health.ts';
 
 export interface DeployContext {
   config: Config;
@@ -34,6 +35,9 @@ export async function deploy(context: DeployContext, project: Project, deploymen
     await rm(jobDir, { recursive: true, force: true });
     await mkdir(jobDir, { recursive: true, mode: 0o700 });
     if (deployment.attempts > 1) log.line(`Starting again (attempt ${deployment.attempts}): the worker was restarted`);
+
+    const used = await diskUsedPercent(config);
+    if (used >= config.diskStopPercent) throw new Error(`The server's disk is ${used}% full. Make room, then deploy again`);
 
     log.line(`Fetching ${project.repoUrl} (${deployment.commitSha ?? deployment.branch})`);
     const sourceDir = path.join(jobDir, 'source');

@@ -24,6 +24,7 @@ export function loadConfig() {
     githubApiUrl: process.env.LEVI_GITHUB_API_URL || 'https://api.github.com',
     webhookUrl: process.env.LEVI_WEBHOOK_URL || undefined,
     dashboard: { host: new URL(required('LEVI_DASHBOARD_URL')).hostname, url: required('LEVI_DASHBOARD_UPSTREAM') },
+    entryPoint: process.env.LEVI_ENTRY_POINT || 'web',
     routesDir: required('LEVI_ROUTES_DIR'),
     workDir: required('LEVI_WORK_DIR'),
     proxyUrl: new URL(required('LEVI_PROXY_URL')),
@@ -38,6 +39,13 @@ export function loadConfig() {
     drainMs: number('LEVI_DRAIN_SECONDS', 10) * 1000,
     keepImages: number('LEVI_KEEP_IMAGES', 5),
     maxAttempts: 3,
+    /** Above the first, Levi clears build caches and warns. Above the second, it does not start builds. */
+    diskWarnPercent: number('LEVI_DISK_WARN_PERCENT', 85),
+    diskStopPercent: number('LEVI_DISK_STOP_PERCENT', 95),
+    /** Where backups appear, if the server makes them. Levi warns when the newest is too old. */
+    backupDir: process.env.LEVI_BACKUP_DIR || undefined,
+    /** Receives alerts as JSON, in a form that Slack and Discord webhooks understand. */
+    alertUrl: process.env.LEVI_ALERT_URL || undefined,
   };
 }
 

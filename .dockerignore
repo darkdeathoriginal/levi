@@ -5,3 +5,5 @@ infra/.env
 **/.env*
 .git
 **/.next
+infra/backups
+infra/dns.env

@@ -42,17 +42,27 @@ export function hostnames(projects: readonly RoutedProject[], domain: string) {
   return hosts;
 }
 
+export interface RouteOptions {
+  /** Apps are served at names under this domain. */
+  domain: string;
+  dashboard: { host: string; url: string };
+  /** Traefik's public entry point: "web", or "websecure" on a server with certificates. */
+  entryPoint: string;
+}
+
+/** Only reachable inside Docker's networks. It tells the worker which routes are in use. */
+const PROBE_ENTRY_POINT = 'probe';
+
 /** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
 export function renderRoutes(
   projects: readonly RoutedProject[],
-  domain: string,
-  dashboard: { host: string; url: string },
+  { domain, dashboard, entryPoint }: RouteOptions,
 ): RouteFile {
   const routers: Record<string, unknown> = {
     // A high priority, so no app can ever take the dashboard's address.
     'levi-dashboard': {
       rule: `Host(\`${dashboard.host}\`)`,
-      entryPoints: ['web'],
+      entryPoints: [entryPoint],
       service: 'levi-dashboard',
       priority: 10_000,
     },
@@ -64,7 +74,7 @@ export function renderRoutes(
     const service = `app-${deploymentId}`;
     routers[`host-${host.replaceAll('.', '-')}`] = {
       rule: `Host(\`${host}\`)`,
-      entryPoints: ['web'],
+      entryPoints: [entryPoint],
       service,
       ...(production ? {} : { middlewares: ['noindex'] }),
     };
@@ -74,7 +84,7 @@ export function renderRoutes(
   }
   const revision = createHash('sha256').update(JSON.stringify([routers, services])).digest('hex').slice(0, 16);
   const probeHost = `rev-${revision}.levi.invalid`;
-  routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: ['web'], service: 'noop@internal' };
+  routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: 'noop@internal' };
   const http = {
     routers,
     services,

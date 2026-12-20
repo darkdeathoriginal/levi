@@ -3,7 +3,8 @@
 A deployment platform for React and Next.js apps that runs on your own server. Give it a Git repository and it
 builds the app, checks that it answers, and puts it at a URL. If a build or a start fails, the old version stays live.
 
-Phases 1 to 3 are done: deployments, the dashboard and the GitHub connection work locally. See [PLAN.md](PLAN.md) for the rest.
+Phases 1 to 3 work locally: deployments, the dashboard and the GitHub connection. Phase 4 prepares Levi for a server:
+see [SERVER.md](SERVER.md). The rest is in [PLAN.md](PLAN.md).
 
 ## Start
 
@@ -77,6 +78,8 @@ Put these in `infra/.env`, then run `pnpm stack:up` again.
 |---|---|---|
 | `LEVI_BUILD_SLOTS` | 1 | Builds at the same time |
 | `LEVI_BUILD_MEMORY_MB` | 4096 | Memory for all builds together. Set when the builder is first created; to change it later, run `docker rm -f buildx_buildkit_levi0` first |
+| `LEVI_DISK_WARN_PERCENT`, `LEVI_DISK_STOP_PERCENT` | 85, 95 | When Levi warns about the disk, and when it stops building |
+| `LEVI_ALERT_URL` | None | A Slack or Discord webhook for these warnings |
 | `LEVI_HTTP_PORT` | 8080 | Local port for the dashboard and the apps |
 | `LEVI_DASHBOARD_URL` | `http://levi.localhost:8080` | Public address of the dashboard |
 | `LEVI_WEBHOOK_URL` | From the dashboard address | Where GitHub sends events, if it differs |
@@ -95,7 +98,7 @@ pnpm test:e2e
 
 The first checks the rules in a second or two. The second deploys every app in `fixtures/` through the running stack and
 uses the dashboard in Chrome, which must be installed. It stops and restarts Levi's containers on the way, and only
-deletes projects whose name starts with `e2e-`. Add `dashboard`, `github` or `apps/worker` to run one part.
+deletes projects whose name starts with `e2e-`. Add `dashboard`, `github`, `server` or `deploy.e2e` to run one part.
 The GitHub part uses a simulated GitHub and leaves a real connection alone.
 
 `pnpm dev:web` runs the dashboard with hot reload at `http://localhost:3100`, against the same database. To sign in there,
@@ -112,7 +115,7 @@ set `LEVI_DASHBOARD_URL` to that address when you run `pnpm levi login`.
 | `apps/web` | The dashboard. It only writes to the database |
 | `apps/worker` | The only process with Docker access: builds, starts, switches, repairs |
 | `apps/cli` | The `pnpm levi` commands |
-| `infra` | Docker Compose files and local secrets |
+| `infra` | Docker Compose files and local secrets. `infra/server` has the scripts for a server |
 | `fixtures` | Small apps for the tests |
 
 After changing `packages/db/src/schema.ts`, run `pnpm db:generate`. The worker applies migrations when it starts.

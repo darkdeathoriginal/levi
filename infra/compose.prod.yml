@@ -1,0 +1,51 @@
+# Additions for a server: HTTPS with wildcard certificates, and limits on log files.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+services:
+  postgres:
+    logging: *logging
+
+  traefik:
+    logging: *logging
+    command:
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.http.redirections.entryPoint.to=websecure
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.websecure.address=:443
+      # One certificate for the dashboard and one for all apps. A wildcard needs proof through DNS.
+      - --entryPoints.websecure.http.tls.certResolver=levi
+      - --entryPoints.websecure.http.tls.domains[0].main=${LEVI_DASHBOARD_HOST:?}
+      - --entryPoints.websecure.http.tls.domains[1].main=*.${LEVI_APPS_DOMAIN:?}
+      - --certificatesResolvers.levi.acme.email=${LEVI_ACME_EMAIL:?}
+      - --certificatesResolvers.levi.acme.storage=/certs/acme.json
+      - --certificatesResolvers.levi.acme.caServer=${LEVI_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesResolvers.levi.acme.dnsChallenge.provider=${LEVI_DNS_PROVIDER:?}
+      - --certificatesResolvers.levi.acme.dnsChallenge.resolvers=${LEVI_DNS_RESOLVERS:-1.1.1.1:53,8.8.8.8:53}
+      - --certificatesResolvers.levi.acme.dnsChallenge.propagation.disableChecks=${LEVI_DNS_SKIP_CHECKS:-false}
+      - --entryPoints.probe.address=:8082 # for the worker, not published
+      - --providers.file.directory=/routes
+      - --providers.file.watch=true
+      - --providers.providersThrottleDuration=200ms
+      - --global.sendAnonymousUsage=false
+      - --global.checkNewVersion=false
+    # The DNS provider's keys. Which names it needs: https://doc.traefik.io/traefik/https/acme/#providers
+    env_file: ["${LEVI_DNS_FILE:-dns.env}"]
+    ports:
+      - "${LEVI_PUBLIC_HTTP_PORT:-80}:80"
+      - "${LEVI_PUBLIC_HTTPS_PORT:-443}:443"
+    volumes: [certs:/certs]
+
+  worker:
+    logging: *logging
+    environment:
+      LEVI_ENTRY_POINT: websecure
+      LEVI_BACKUP_DIR: /backups
+    volumes: [./backups:/backups:ro]
+
+  web:
+    logging: *logging
+
+volumes:
+  certs:

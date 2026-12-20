@@ -124,6 +124,13 @@ export const envVars = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.target, t.name] })],
 );
 
+/** What is wrong with the server right now. The worker adds and removes these. */
+export const serverAlerts = pgTable('server_alerts', {
+  id: text('id').primaryKey(),
+  message: text('message').notNull(),
+  since: time('since').notNull().defaultNow(),
+});
+
 /** Who may sign in. Everyone here can manage every project. */
 export const allowedEmails = pgTable('allowed_emails', {
   email: text('email').primaryKey(),

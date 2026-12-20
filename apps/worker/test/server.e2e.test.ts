@@ -1,0 +1,210 @@
+import { createAuth } from '@levi/auth';
+import { containerName, productionHost } from '@levi/core';
+import { allowEmail, findDeployment, listAlerts, listDeployments, revokeEmail, setAutoPromote, users } from '@levi/db';
+import { eq } from 'drizzle-orm';
+import { execFile } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import {
+  db,
+  deleteTestProjects,
+  deploy,
+  deployOk,
+  docker,
+  dockerStatus,
+  finished,
+  get,
+  newProject,
+  pool,
+  PREFIX,
+  production,
+  push,
+  type Reply,
+  stack,
+  waitFor,
+} from './stack.ts';
+
+const run = promisify(execFile);
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const backups = path.join(root, 'infra/backups');
+const host = productionHost(`${PREFIX}server`, stack.domain);
+const EMAIL = 'e2e-server@levi.invalid';
+const ALERTS = 'levi-test-alerts';
+const dir = mkdtempSync(path.join(tmpdir(), 'levi-'));
+const hello = async () => (await get(host, '/hello.txt')).body;
+
+/** The real "levi" command of a server, pointed at the local stack. */
+async function levi(...args: string[]): Promise<{ code: number; output: string }> {
+  const env = { ...process.env, LEVI_OVERLAY: 'compose.dev.yml' };
+  try {
+    const { stdout, stderr } = await run('bash', ['infra/server/levi', ...args], { cwd: root, env });
+    return { code: 0, output: stdout + stderr };
+  } catch (error) {
+    const e = error as { code: number; stdout: string; stderr: string };
+    return { code: e.code, output: e.stdout + e.stderr };
+  }
+}
+const dumps = () => {
+  try {
+    return readdirSync(backups).filter((f) => f.endsWith('.dump')).sort();
+  } catch {
+    return [];
+  }
+};
+
+async function up(files: string[], env: Record<string, string> = {}) {
+  const args = ['infra/compose.yml', ...files].flatMap((f) => ['-f', f]);
+  await run('docker', ['compose', ...args, 'up', '-d', '--no-build', '--wait'], { cwd: root, env: { ...process.env, ...env } });
+}
+const normal = () => up(['infra/compose.dev.yml']);
+
+let project: Awaited<ReturnType<typeof newProject>>;
+const before = new Set(dumps());
+
+beforeAll(async () => {
+  await deleteTestProjects();
+  await push(`${PREFIX}server`, 'vite');
+  project = await newProject('server');
+  await deployOk(project);
+});
+
+afterAll(async () => {
+  await dockerStatus('rm', '--force', ALERTS, 'levi-pebble-1', 'levi-challtestsrv-1');
+  await normal();
+  await dockerStatus('volume', 'rm', 'levi_certs');
+  await revokeEmail(db, EMAIL);
+  await db.delete(users).where(eq(users.email, EMAIL));
+  await deleteTestProjects();
+  for (const f of dumps()) if (!before.has(f)) rmSync(path.join(backups, f));
+  rmSync(dir, { recursive: true, force: true });
+  await pool.end();
+});
+
+it('goes back to a backup while apps keep running', async () => {
+  const live = await production(project);
+  const saved = await levi('backup');
+  expect(saved.output).toContain('Saved');
+  const file = path.join(backups, dumps().at(-1)!);
+
+  await newProject('after-the-backup');
+  await setAutoPromote(db, project.id, false);
+  const restored = await levi('restore', file, '--yes');
+  expect(restored.code, restored.output).toBe(0);
+  const list = await levi('list');
+  expect(list.output).toContain(`${PREFIX}server`);
+  expect(list.output).not.toContain('after-the-backup');
+  expect(list.output).not.toContain('auto-promote off');
+  expect(await production(project)).toBe(live);
+  expect(await hello()).toBe('a static file\n');
+  expect((await dockerStatus('inspect', containerName(live!))).code).toBe(0);
+});
+
+it('changes nothing if the file is not a backup', async () => {
+  const bad = path.join(dir, 'bad.dump');
+  writeFileSync(bad, 'not a backup');
+  const result = await levi('restore', bad, '--yes');
+  expect(result.code).not.toBe(0);
+  expect(result.output).toContain('is not a backup');
+  expect(await production(project)).not.toBeNull();
+});
+
+it('builds an app again whose image is gone, even while automatic promotion is off', async () => {
+  const lost = (await findDeployment(db, (await production(project))!))!;
+  await setAutoPromote(db, project.id, false);
+  await docker('rm', '--force', containerName(lost.id));
+  await docker('rmi', lost.image!);
+  const fresh = await waitFor('a new build', async () => (await listDeployments(db, project.id, 5)).find((d) => d.number > lost.number), 90_000);
+  expect(fresh.commitSha).toBe(lost.commitSha);
+  expect((await finished(fresh.id)).state).toBe('ready');
+  await waitFor('the app to return', async () => (await hello()) === 'a static file\n');
+  expect(await production(project)).toBe(fresh.id);
+  expect((await listDeployments(db, project.id, 10)).length).toBe(2);
+});
+
+it('serves the dashboard and every app with a trusted wildcard certificate', async () => {
+  const here = fileURLToPath(new URL('./https/', import.meta.url));
+  copyFileSync(`${here}dns-hook.sh`, path.join(dir, 'dns-hook.sh'));
+  const id = await docker('create', 'ghcr.io/letsencrypt/pebble:latest');
+  await docker('cp', `${id}:/test/certs/pebble.minica.pem`, path.join(dir, 'pebble-ca.pem'));
+  await docker('rm', id);
+  writeFileSync(path.join(dir, 'dns.env'), '');
+  const posix = dir.replaceAll('\\', '/');
+  await up(['infra/compose.prod.yml', 'apps/worker/test/https/compose.yml'], {
+    LEVI_TEST_DIR: posix,
+    LEVI_DNS_FILE: `${posix}/dns.env`,
+    LEVI_DASHBOARD_HOST: 'levi.example.test',
+    LEVI_DASHBOARD_URL: 'https://levi.example.test',
+    LEVI_APPS_DOMAIN: 'apps.example.test',
+    LEVI_ACME_EMAIL: 'owner@example.test',
+    LEVI_ACME_SERVER: 'https://pebble:14000/dir',
+    LEVI_DNS_PROVIDER: 'exec',
+    LEVI_DNS_RESOLVERS: 'challtestsrv:8053',
+    LEVI_DNS_SKIP_CHECKS: 'true',
+    LEVI_PUBLIC_HTTP_PORT: '18080',
+    LEVI_PUBLIC_HTTPS_PORT: '18443',
+  });
+  const ca = await docker('exec', 'levi-traefik-1', 'wget', '--no-check-certificate', '-qO-', 'https://pebble:15000/roots/0');
+
+  // Node checks the certificate against this name and this authority only.
+  const secure = (name: string, target = '/') =>
+    new Promise<Reply & { names: string }>((resolve, reject) => {
+      const options = { host: '127.0.0.1', port: 18443, servername: name, path: target, ca, headers: { host: name }, agent: false };
+      const request = https.get(options, (response) => {
+        const names = (response.socket as import('node:tls').TLSSocket).getPeerCertificate().subjectaltname ?? '';
+        let body = '';
+        response.on('data', (d) => (body += d));
+        response.on('end', () => resolve({ status: response.statusCode!, headers: response.headers, body, names }));
+      });
+      request.on('error', reject);
+    });
+  const app = `${PREFIX}server.apps.example.test`;
+  const reply = await waitFor('the certificates', () => secure(app, '/hello.txt').catch(() => undefined), 120_000);
+  expect([reply.status, reply.body]).toEqual([200, 'a static file\n']);
+  expect(reply.names).toBe('DNS:*.apps.example.test');
+  const login = await waitFor('the dashboard', () => secure('levi.example.test', '/login').catch(() => undefined), 60_000);
+  expect(login.status).toBe(200);
+  expect((await secure('nothing-here.apps.example.test')).status).toBe(404);
+
+  const plain = await run('curl', ['-s', '-o', '-', '-D', '-', '-H', `Host: ${app}`, 'http://127.0.0.1:18080/x?y=1']);
+  expect(plain.stdout).toMatch(/^HTTP\/1.1 30[18]/);
+  expect(plain.stdout).toContain(`Location: https://${app}/x?y=1`);
+
+  await allowEmail(db, EMAIL);
+  let link = '';
+  const auth = createAuth({ db, masterKey: stack.key, baseUrl: 'https://levi.example.test', onSignInLink: (url) => (link = url) });
+  await auth.api.signInMagicLink({ body: { email: EMAIL, callbackURL: '/' }, headers: new Headers() });
+  const signedIn = await secure('levi.example.test', link.replace('https://levi.example.test', ''));
+  const cookie = String(signedIn.headers['set-cookie']);
+  for (const part of ['__Secure-', 'Secure', 'HttpOnly', 'SameSite=Lax']) expect(cookie).toContain(part);
+
+  if (!dumps().some((f) => !before.has(f))) throw new Error('The first test should have left a backup');
+  await waitFor('the server check', async () => (await docker('logs', '--tail', '20', 'levi-worker-1')).includes('Worker ready'));
+  expect((await listAlerts(db)).filter((a) => a.id === 'backup')).toEqual([]);
+  await normal();
+  expect(await hello()).toBe('a static file\n');
+});
+
+it('warns when the disk is nearly full, stops builds, and says when it is solved', async () => {
+  const script = `require('http').createServer((q, r) => { let b = ''; q.on('data', (d) => b += d); q.on('end', () => { console.log(b); r.end(); }); }).listen(80)`;
+  await docker('run', '-d', '--name', ALERTS, '--network', 'levi_control', 'node:22-bookworm', 'node', '-e', script);
+  const sent = () => docker('logs', ALERTS);
+  const LEVI_ALERT_URL = `http://${ALERTS}/secret-path`;
+
+  await up(['infra/compose.dev.yml'], { LEVI_ALERT_URL, LEVI_DISK_WARN_PERCENT: '1', LEVI_DISK_STOP_PERCENT: '1' });
+  await waitFor('the alert', async () => (await sent()).includes('New builds are stopped'), 200_000);
+  expect((await listAlerts(db)).map((a) => a.id)).toEqual(['disk']);
+  const refused = await deploy(project);
+  expect([refused.state, refused.error]).toEqual(['failed', expect.stringContaining('Make room')]);
+  expect(await hello()).toBe('a static file\n');
+
+  await up(['infra/compose.dev.yml'], { LEVI_ALERT_URL });
+  await waitFor('the all-clear', async () => (await sent()).includes('solved'));
+  expect(await listAlerts(db)).toEqual([]);
+  expect((await sent()).split('\n').length).toBe(2);
+  expect(await docker('logs', 'levi-worker-1')).not.toContain('secret-path');
+});

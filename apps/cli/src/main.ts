@@ -21,9 +21,9 @@ import {
 } from '@levi/db';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { localStack, type Stack } from './local-stack.ts';
+import { currentStack } from './local-stack.ts';
 
-const USAGE = `Usage: pnpm levi <command>
+const USAGE = `Usage: levi <command>
 
   login <email>                                                        allow someone and print a one-time sign-in link
   users                                                                show who may sign in
@@ -38,7 +38,7 @@ const USAGE = `Usage: pnpm levi <command>
   env <project> NAME=value [--preview]                                 set an env var for later deployments
   delete <project>                                                     remove a project and its containers`;
 
-async function main(db: Db, stack: Stack): Promise<void> {
+async function main(db: Db, stack: ReturnType<typeof currentStack>): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
@@ -49,7 +49,7 @@ async function main(db: Db, stack: Stack): Promise<void> {
     },
   });
   const [command, ...args] = positionals;
-  const url = (host: string) => `http://${host}:${stack.port}`;
+  const url = stack.appUrl;
   const project = async (slug: string | undefined): Promise<Project> => {
     const found = slug ? await findProject(db, slug) : undefined;
     if (!found) throw new Error(`There is no project "${slug ?? ''}"`);
@@ -105,7 +105,7 @@ async function main(db: Db, stack: Stack): Promise<void> {
       if (current.requestError) throw new Error(current.requestError);
       console.log(`${id} is live at ${url(productionHost(target.slug, stack.domain))}`);
       if (target.autoPromote && !current.autoPromote) {
-        console.log(`New deployments no longer go live by themselves. To undo: pnpm levi auto-promote ${target.slug} on`);
+        console.log(`New deployments no longer go live by themselves. To undo: levi auto-promote ${target.slug} on`);
       }
       return;
     }
@@ -164,7 +164,7 @@ async function follow(db: Db, id: string) {
 }
 
 try {
-  const stack = localStack();
+  const stack = currentStack();
   const { db, pool } = connect(stack.databaseUrl);
   try {
     await main(db, stack);

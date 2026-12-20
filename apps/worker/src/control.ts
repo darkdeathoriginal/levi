@@ -1,7 +1,8 @@
-import { imagesToKeep, renderRoutes, wantedDeployments } from '@levi/core';
+import { imagesToKeep, isMoving, renderRoutes, wantedDeployments } from '@levi/core';
 import {
   canceledInProgress,
   CANCELED,
+  createDeployment,
   type Db,
   type Deployment,
   failPromotion,
@@ -99,7 +100,7 @@ export class Control {
   }
 
   readonly #publish = (everything: ProjectWithDeployments[]): Promise<void> =>
-    publishRoutes(this.#config, renderRoutes(everything.filter((p) => !p.deletedAt), this.#config.domain, this.#config.dashboard));
+    publishRoutes(this.#config, renderRoutes(everything.filter((p) => !p.deletedAt), this.#config));
 
   async #runningIds(): Promise<Set<string>> {
     return new Set((await this.#containers.list()).filter((c) => c.running).map((c) => c.deploymentId));
@@ -111,10 +112,16 @@ export class Control {
     const wanted = new Set<string>();
 
     const running = await this.#runningIds();
+    const tags = await this.#containers.imageTags();
     for (const project of active) {
       for (const deployment of wantedDeployments(project.deployments, project.productionDeploymentId)) {
         wanted.add(deployment.id);
-        if (running.has(deployment.id)) continue;
+        // Without an image, a new build of the same commit is on its way, or has failed.
+        if (running.has(deployment.id) || !deployment.image) continue;
+        if (!tags.has(deployment.image)) {
+          await this.#rebuild(project, deployment);
+          continue;
+        }
         console.log(`${project.slug}: ${deployment.id} should be running; starting it`);
         try {
           await this.#containers.start(this.spec(project, deployment), this.#signal);
@@ -128,7 +135,6 @@ export class Control {
     await this.#publish(everything);
     await this.#stopUnneeded(everything.flatMap((p) => p.deployments), wanted);
 
-    const tags = await this.#containers.imageTags();
     for (const project of active) {
       const keep = imagesToKeep(project.deployments, project.productionDeploymentId, this.#config.keepImages);
       if (project.requestedDeploymentId) keep.add(project.requestedDeploymentId);
@@ -148,6 +154,20 @@ export class Control {
       await removeProject(this.#db, project.id);
       console.log(`${project.slug}: deleted`);
     }
+  }
+
+  /** The image is gone, for example after a backup was restored on a new server. Git still has the code. */
+  async #rebuild(project: ProjectWithDeployments, deployment: Deployment): Promise<void> {
+    await updateDeployment(this.#db, deployment.id, { image: null });
+    // A fork's code needs a new approval, and newer work on the branch makes this one pointless.
+    const newer = project.deployments.some((d) => d.branch === deployment.branch && d.number > deployment.number && isMoving(d.state));
+    if (deployment.forkPull !== null || newer) return;
+    console.log(`${project.slug}: the image of ${deployment.id} is gone; building its commit again`);
+    await createDeployment(this.#db, this.#config.masterKey, project, {
+      branch: deployment.branch,
+      commitSha: deployment.commitSha ?? undefined,
+      commitMessage: deployment.commitMessage ?? undefined,
+    });
   }
 
   readonly #isDraining = (deploymentId: string) => this.#retired.has(deploymentId);

@@ -13,7 +13,9 @@
     "dockerode": "^5.0.1"
   },
   "devDependencies": {
+    "@levi/auth": "workspace:*",
     "@levi/cli": "workspace:*",
-    "@types/dockerode": "^4.0.2"
+    "@types/dockerode": "^4.0.2",
+    "drizzle-orm": "^0.45.4"
   }
 }

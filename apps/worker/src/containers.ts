@@ -150,6 +150,11 @@ export class Containers {
     }
   }
 
+  /** Removes images of Levi's builds that lost their tag, for example after an interrupted deployment. */
+  async removeUntagged(): Promise<void> {
+    await this.#docker.pruneImages({ filters: { dangling: { true: true }, label: { [`${LABEL}=1`]: true } } });
+  }
+
   /** Tags of the images Levi built for deployments. */
   async imageTags(): Promise<Set<string>> {
     const images = await this.#docker.listImages({ filters: { label: [`${LABEL}=1`] } });

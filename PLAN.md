@@ -92,6 +92,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
 - **Fork PRs never build automatically.** They could read your preview secrets. They wait for an approval click, which counts for one commit, and they get build caches of their own.
 - **Previews cannot go live.** They were built with the preview variables; merging builds the code again for production.
+- **A lost image is not a lost app.** If an image is missing, as after a restore on a new server, its commit is built again.
 - **The worker reconciles.** At start-up and every minute it compares the database with running containers (found by label) and fixes differences. This covers reboots and crashes.
 
 ## URLs
@@ -125,7 +126,7 @@ packages/db/         Drizzle schema, migrations, queries
 packages/core/       state machine, framework detection, Dockerfile templates, naming, crypto
 packages/github/     GitHub App auth, deployments API, PR comment
 fixtures/            next13..next16, next-export, monorepo, vite, cra, broken-build, crash-on-start
-infra/               compose.yml, compose.dev.yml, init.ts; later bootstrap.sh, backup.sh
+infra/               compose.yml, compose.dev.yml, compose.prod.yml, init.ts; server/ with install, update, backup, restore, levi
 ```
 
 `packages/core` has no Docker or database calls, so the rules above are fast to unit test.
@@ -143,7 +144,7 @@ Each phase ends with something you can use.
 **Phase 3 (done, against a simulated GitHub): GitHub and previews.** GitHub App, deploy on push, preview per branch, deployment status and one self-updating PR comment, fork approval, clean-up when a PR closes.
 *Done when:* opening a PR gives a working link, and closing it removes the container.
 
-**Phase 4: the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.
+**Phase 4 (built, still to be run on a real server): the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.
 *Done when:* a push reaches a real HTTPS URL, the server survives a reboot, and a backup has been restored successfully once.
 
 **Phase 5: logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment. Retention: 7 days for logs, 30 for metrics, with a disk cap.

@@ -1,0 +1,19 @@
+# On top of compose.prod.yml: Pebble, the test version of Let's Encrypt, and a DNS server to prove ownership with.
+services:
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:latest
+    command: [-config, /test/config/pebble-config.json, -dnsserver, "challtestsrv:8053"]
+    networks: [control]
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:latest
+    networks: [control]
+  traefik:
+    environment:
+      EXEC_PATH: /dns-hook.sh
+      LEGO_CA_CERTIFICATES: /pebble-ca.pem
+    volumes:
+      - { type: bind, source: "${LEVI_TEST_DIR}/dns-hook.sh", target: /dns-hook.sh, read_only: true }
+      - { type: bind, source: "${LEVI_TEST_DIR}/pebble-ca.pem", target: /pebble-ca.pem, read_only: true }
+  # A server keeps the database closed. The test needs it.
+  postgres:
+    ports: ["127.0.0.1:${LEVI_DB_PORT:-5544}:5432"]

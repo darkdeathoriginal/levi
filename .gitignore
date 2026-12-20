@@ -5,3 +5,6 @@ dist/
 infra/.env
 infra/secrets/*
 !infra/secrets/.gitkeep
+infra/dns.env
+infra/backups/
+infra/after-backup.sh

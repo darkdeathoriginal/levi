@@ -10,10 +10,12 @@ import { Containers } from './containers.ts';
 import { Control } from './control.ts';
 import { deploy } from './deploy.ts';
 import { GithubSync } from './github.ts';
+import { ServerHealth } from './server-health.ts';
 
 const READY_FILE = '/tmp/levi-worker-ready';
 const WORKER_LOCK = 7_235_001;
 const RECONCILE_MS = 60_000;
+const HEALTH_MS = 5 * 60_000;
 
 const config = loadConfig();
 const shutdown = new AbortController();
@@ -45,6 +47,7 @@ for (const d of await recoverInterrupted(db, config.maxAttempts)) console.log(`D
 const containers = new Containers(config);
 const control = new Control(config, db, containers, signal);
 const github = new GithubSync(config, db);
+const health = new ServerHealth(config, db, containers, signal);
 
 /** Resolves when there may be something to do, or after a while in case a wake-up was missed. */
 async function idle(ms: number): Promise<void> {
@@ -86,6 +89,10 @@ const syncing = keepRunning('GitHub', async () => {
 });
 
 await ensureBuilder(config, signal);
+const checking = keepRunning('Server check', async () => {
+  await health.check();
+  await sleep(HEALTH_MS, undefined, { signal });
+});
 const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
   keepRunning(`Build slot ${slot + 1}`, async () => {
     const next = idle(10_000);
@@ -105,7 +112,7 @@ for (const name of ['SIGTERM', 'SIGINT'] as const) {
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
-await Promise.all([reconciling, canceling, syncing, ...builders]);
+await Promise.all([reconciling, canceling, syncing, checking, ...builders]);
 session.release(true);
 await pool.end();
 process.exit(0);

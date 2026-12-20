@@ -48,6 +48,11 @@ export async function ensureBuilder(config: Config, signal: AbortSignal): Promis
   );
 }
 
+/** Makes room. The next builds take longer, because they download and compile more again. */
+export async function clearBuildCache(signal: AbortSignal): Promise<void> {
+  await exec('docker', ['buildx', 'prune', '--builder', BUILDER, '--force', '--max-used-space', '3GB'], { signal, timeoutMs: 600_000 });
+}
+
 export interface Checkout {
   dir: string;
   commitSha: string;

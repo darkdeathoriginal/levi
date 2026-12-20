@@ -19,7 +19,7 @@ import {
 } from '@levi/core';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from './index.ts';
-import { allowedEmails, buildLogChunks, deployments, envVars, projects, sessions, users } from './schema.ts';
+import { allowedEmails, buildLogChunks, deployments, envVars, projects, serverAlerts, sessions, users } from './schema.ts';
 
 export type Project = typeof projects.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
@@ -385,7 +385,10 @@ export async function markReady(
     const [project] = await tx.select().from(projects).where(eq(projects.id, deployment.projectId)).for('update');
     if (!project || project.deletedAt) return undefined;
     if (!(await transition(tx, deployment.id, 'starting', 'ready'))) return undefined;
-    const promoted = shouldAutoPromote(project, deployment, await currentProduction(tx, project));
+    const current = await currentProduction(tx, project);
+    // Production without an image cannot run, so this replaces it even while automatic promotion is off.
+    const replacesLost = current?.image === null && deployment.target === 'production' && deployment.number > current.number;
+    const promoted = replacesLost || shouldAutoPromote(project, deployment, current);
     if (promoted) {
       await tx.update(projects).set({ productionDeploymentId: deployment.id }).where(eq(projects.id, project.id));
     }
@@ -530,3 +533,27 @@ export async function revokeEmail(db: Db, email: string): Promise<boolean> {
 export async function listAllowedEmails(db: Db): Promise<string[]> {
   return (await db.select().from(allowedEmails).orderBy(asc(allowedEmails.email))).map((r) => r.email);
 }
+
+export interface ServerAlert {
+  id: string;
+  message: string;
+}
+
+/** Stores the current problems. Returns what is new and what is solved, so each is announced once. */
+export async function updateAlerts(db: Db, current: ServerAlert[]): Promise<{ added: ServerAlert[]; solved: ServerAlert[] }> {
+  return db.transaction(async (tx) => {
+    const known = await tx.select().from(serverAlerts);
+    const solved = known.filter((k) => !current.some((c) => c.id === k.id));
+    const added = current.filter((c) => !known.some((k) => k.id === c.id));
+    if (solved.length) await tx.delete(serverAlerts).where(inArray(serverAlerts.id, solved.map((s) => s.id)));
+    for (const alert of current) {
+      await tx
+        .insert(serverAlerts)
+        .values(alert)
+        .onConflictDoUpdate({ target: serverAlerts.id, set: { message: alert.message } });
+    }
+    return { added, solved };
+  });
+}
+
+export const listAlerts = (db: Db) => db.select().from(serverAlerts).orderBy(asc(serverAlerts.since));

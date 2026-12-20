@@ -94,12 +94,18 @@ importers:
         specifier: ^5.0.1
         version: 5.0.1
     devDependencies:
+      '@levi/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
       '@levi/cli':
         specifier: workspace:*
         version: link:../cli
       '@types/dockerode':
         specifier: ^4.0.2
         version: 4.0.2
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1)
 
   packages/auth:
     dependencies:

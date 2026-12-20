@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# The "levi" command on a server. install.sh links it to /usr/local/bin.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+# shellcheck source=common.sh
+. "$here/common.sh"
+
+command=${1:-help}
+case $command in
+  backup | restore | update)
+    shift
+    exec "$here/$command.sh" "$@"
+    ;;
+  status)
+    compose ps
+    df -h / | tail -1 | awk '{ print "\nDisk: " $5 " used, " $4 " free" }'
+    newest=$(find "$backups" -maxdepth 1 -name '*.dump' 2>/dev/null | sort | tail -1)
+    echo "Newest backup: ${newest:-none}"
+    ;;
+  server-logs)
+    compose logs --tail 100 --follow "${@:2}"
+    ;;
+  help)
+    compose --profile cli run --rm --no-deps cli
+    cat <<'HELP'
+
+On this server also:
+  status                show Levi's services, the disk and the newest backup
+  server-logs [name]    follow the logs of Levi itself: worker, web, traefik or postgres
+  backup                back up the database now
+  restore <file>        go back to a backup
+  update                install the newest version of Levi
+HELP
+    ;;
+  *)
+    compose --profile cli run --rm --no-deps cli "$@"
+    ;;
+esac

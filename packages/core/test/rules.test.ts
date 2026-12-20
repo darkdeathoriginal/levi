@@ -112,7 +112,7 @@ describe('hostnames', () => {
 });
 
 describe('routes', () => {
-  const dashboard = { host: 'levi.test', url: 'http://web:3000' };
+  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, entryPoint: 'websecure' };
   const shop: RoutedProject = {
     slug: 'shop',
     productionBranch: 'main',
@@ -134,19 +134,19 @@ describe('routes', () => {
   });
 
   it('marks everything except production as noindex', () => {
-    const { http } = JSON.parse(renderRoutes([shop], 'apps.test', dashboard).content);
+    const { http } = JSON.parse(renderRoutes([shop], options).content);
     expect(http.routers['host-shop-apps-test'].middlewares).toBeUndefined();
     expect(http.routers['host-shop-git-main-apps-test'].middlewares).toEqual(['noindex']);
   });
 
   it('has a revision that depends only on the routes', () => {
-    const first = renderRoutes([shop], 'apps.test', dashboard);
-    expect(renderRoutes([structuredClone(shop)], 'apps.test', dashboard)).toEqual(first);
-    expect(renderRoutes([{ ...shop, productionDeploymentId: 'd2' }], 'apps.test', dashboard).revision).not.toBe(first.revision);
+    const first = renderRoutes([shop], options);
+    expect(renderRoutes([structuredClone(shop)], options)).toEqual(first);
+    expect(renderRoutes([{ ...shop, productionDeploymentId: 'd2' }], options).revision).not.toBe(first.revision);
   });
 
   it('always serves the dashboard, above any app', () => {
-    const { http } = JSON.parse(renderRoutes([], 'apps.test', dashboard).content);
-    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`)', priority: 10_000 });
+    const { http } = JSON.parse(renderRoutes([], options).content);
+    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`)', priority: 10_000, entryPoints: ['websecure'] });
   });
 });
