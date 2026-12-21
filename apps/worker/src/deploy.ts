@@ -3,7 +3,7 @@ import { type Db, type Deployment, type Project, readEnvSnapshot, transition, up
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { BuildLog } from './build-log.ts';
-import { buildImage, checkout } from './build.ts';
+import { type Builder, buildImage, checkout } from './build.ts';
 import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
 import type { Control } from './control.ts';
@@ -16,13 +16,14 @@ export interface DeployContext {
   containers: Containers;
   control: Control;
   github: GithubSync;
+  builder: Builder;
   /** Aborted when the worker shuts down. */
   signal: AbortSignal;
 }
 
 /** Takes one claimed deployment from checkout to ready or failed. Until it is healthy, nothing live changes. */
 export async function deploy(context: DeployContext, project: Project, deployment: Deployment): Promise<void> {
-  const { config, db, containers, control, github } = context;
+  const { config, db, containers, control, github, builder } = context;
   const job = new AbortController();
   const signal = AbortSignal.any([context.signal, job.signal]);
   control.inProgress.set(deployment.id, job);
@@ -50,7 +51,9 @@ export async function deploy(context: DeployContext, project: Project, deploymen
     log.line(`Commit ${commitSha.slice(0, 7)}: ${commitMessage}`);
 
     const env = readEnvSnapshot(config.masterKey, deployment);
-    const { image, kind } = await buildImage({ config, project, deployment, env, jobDir, sourceDir, signal, log: log.line });
+    const { image, kind } = await builder.use(signal, () =>
+      buildImage({ config, project, deployment, env, jobDir, sourceDir, signal, log: log.line }),
+    );
 
     if (!(await transition(db, deployment.id, 'building', 'starting', { image, kind }))) return;
     state = 'starting';

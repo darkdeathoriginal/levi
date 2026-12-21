@@ -24,10 +24,66 @@ import type { Config } from './config.ts';
 import { exec } from './exec.ts';
 
 const BUILDER = 'levi';
+/** The name buildx gives the container of this builder. */
+const BUILDER_CONTAINER = 'buildx_buildkit_levi0';
 const CACHE_LIMIT = '15GB';
 
-/** Levi has its own BuildKit container, so builds have a memory limit and a separate cache. */
-export async function ensureBuilder(config: Config, signal: AbortSignal): Promise<void> {
+/**
+ * Levi has its own BuildKit container, so builds have a memory limit and a separate cache. It only runs while
+ * it is needed, because it takes memory even when nothing is built. The cache stays when it stops.
+ */
+export class Builder {
+  readonly #config: Config;
+  readonly #signal: AbortSignal;
+  #users = 0;
+  #timer: NodeJS.Timeout | undefined;
+  /** Starting and stopping, one at a time. */
+  #queue: Promise<void> = Promise.resolve();
+
+  constructor(config: Config, signal: AbortSignal) {
+    this.#config = config;
+    this.#signal = signal;
+    // It may still run from before this worker started.
+    this.#stopLater();
+  }
+
+  #inTurn(task: () => Promise<void>): Promise<void> {
+    const result = this.#queue.then(task);
+    this.#queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Runs a task that needs the builder. It is started first, and stays on at least until the task ends. */
+  async use<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+    this.#users++;
+    clearTimeout(this.#timer);
+    try {
+      await this.#inTurn(() => startBuilder(this.#config, signal));
+      return await task();
+    } finally {
+      this.#users--;
+      this.#stopLater();
+    }
+  }
+
+  #stopLater(): void {
+    if (this.#users) return;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.#inTurn(async () => {
+        if (this.#users || this.#signal.aborted) return;
+        await exec('docker', ['stop', '--time', '10', BUILDER_CONTAINER], { signal: this.#signal, timeoutMs: 60_000 });
+        console.log('Nothing to build; the build service is stopped until it is needed');
+      }).catch((error: Error) => {
+        // Before the first build there is none.
+        if (!this.#signal.aborted && !/No such container/i.test(error.message)) console.error('Stopping the build service failed:', error.message);
+      });
+    }, this.#config.builderIdleMs);
+    this.#timer.unref();
+  }
+}
+
+async function startBuilder(config: Config, signal: AbortSignal): Promise<void> {
   const options = { signal, timeoutMs: 180_000 };
   try {
     await exec('docker', ['buildx', 'inspect', BUILDER, '--bootstrap'], options);

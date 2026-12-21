@@ -4,7 +4,7 @@ import { EventEmitter, once } from 'node:events';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ensureBuilder } from './build.ts';
+import { Builder } from './build.ts';
 import { loadConfig } from './config.ts';
 import { Containers } from './containers.ts';
 import { Control } from './control.ts';
@@ -51,7 +51,8 @@ const containers = new Containers(config);
 const telemetry = new Telemetry(config, db, containers, signal);
 const control = new Control(config, db, containers, telemetry, signal);
 const github = new GithubSync(config, db);
-const health = new ServerHealth(config, db, containers, signal);
+const builder = new Builder(config, signal);
+const health = new ServerHealth(config, db, containers, builder, signal);
 
 /** Resolves when there may be something to do, or after a while in case a wake-up was missed. */
 async function idle(ms: number): Promise<void> {
@@ -92,7 +93,6 @@ const syncing = keepRunning('GitHub', async () => {
   await next;
 });
 
-await ensureBuilder(config, signal);
 const checking = keepRunning('Server check', async () => {
   await health.check();
   await sleep(HEALTH_MS, undefined, { signal });
@@ -122,7 +122,7 @@ const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
   keepRunning(`Build slot ${slot + 1}`, async () => {
     const next = idle(10_000);
     const job = await claimDeployment(db);
-    if (job) await deploy({ config, db, containers, control, github, signal }, job.project, job.deployment);
+    if (job) await deploy({ config, db, containers, control, github, builder, signal }, job.project, job.deployment);
     else await next;
   }),
 );

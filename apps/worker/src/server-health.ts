@@ -1,7 +1,7 @@
 import { type Db, type ServerAlert, updateAlerts } from '@levi/db';
 import { readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
-import { clearBuildCache } from './build.ts';
+import { type Builder, clearBuildCache } from './build.ts';
 import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
 
@@ -21,13 +21,15 @@ export class ServerHealth {
   readonly #config: Config;
   readonly #db: Db;
   readonly #containers: Containers;
+  readonly #builder: Builder;
   readonly #signal: AbortSignal;
   #clearedAt = 0;
 
-  constructor(config: Config, db: Db, containers: Containers, signal: AbortSignal) {
+  constructor(config: Config, db: Db, containers: Containers, builder: Builder, signal: AbortSignal) {
     this.#config = config;
     this.#db = db;
     this.#containers = containers;
+    this.#builder = builder;
     this.#signal = signal;
   }
 
@@ -45,7 +47,7 @@ export class ServerHealth {
     if (used >= diskWarnPercent && Date.now() - this.#clearedAt > CLEAR_EVERY) {
       this.#clearedAt = Date.now();
       console.log(`The disk is ${used}% full; clearing build caches`);
-      await clearBuildCache(this.#signal).catch((error: Error) => console.error('Clearing build caches failed:', error.message));
+      await this.#builder.use(this.#signal, () => clearBuildCache(this.#signal)).catch((error: Error) => console.error('Clearing build caches failed:', error.message));
       used = await diskUsedPercent(this.#config);
     }
     if (used < diskWarnPercent) return undefined;

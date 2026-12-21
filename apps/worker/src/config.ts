@@ -39,6 +39,8 @@ export function loadConfig() {
     buildSlots: number('LEVI_BUILD_SLOTS', 1),
     /** Limit for all builds together: it is set on the one BuildKit container. */
     buildMemoryMb: number('LEVI_BUILD_MEMORY_MB', 4096),
+    /** How long the build service stays on after the last build, in case another one follows. */
+    builderIdleMs: number('LEVI_BUILDER_IDLE_SECONDS', 300) * 1000,
     buildTimeoutMs: number('LEVI_BUILD_TIMEOUT_SECONDS', 900) * 1000,
     healthTimeoutMs: number('LEVI_HEALTH_TIMEOUT_SECONDS', 60) * 1000,
     /** How long a replaced container keeps running so it can finish its open requests. */

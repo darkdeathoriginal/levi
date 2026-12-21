@@ -85,6 +85,14 @@ ingress:
 
 `levi` alone lists the rest. Run it as root.
 
+## Memory
+
+Levi's own services take a few hundred MB, however many apps there are. During a build, up to `LEVI_BUILD_MEMORY_MB`
+comes on top.
+
+If you compare with pm2: for an app that is started with `npm start`, pm2 shows only the small `npm` process, not the
+server that it starts, and not what was moved to swap.
+
 ## Backups
 
 Every night the database goes to `infra/backups`, and the newest 14 are kept. They contain projects, settings,

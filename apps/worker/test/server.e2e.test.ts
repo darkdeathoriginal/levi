@@ -189,6 +189,30 @@ it('serves the dashboard and every app with a trusted wildcard certificate', asy
   expect(await hello()).toBe('a static file\n');
 });
 
+it('runs the build service only while it is needed', async () => {
+  const service = 'buildx_buildkit_levi0';
+  const running = async () => (await docker('inspect', '--format', '{{.State.Running}}', service)) === 'true';
+  await up(['infra/compose.dev.yml'], { LEVI_BUILDER_IDLE_SECONDS: '3' });
+  await waitFor('the service to stop', async () => !(await running()), 30_000);
+
+  // The build takes much longer than three seconds, and the service has to stay on until the end.
+  const seen: boolean[] = [];
+  const deployment = deployOk(project);
+  await waitFor('the service to start', running, 60_000);
+  let done = false;
+  void deployment.finally(() => (done = true)).catch(() => undefined);
+  while (!done) {
+    if (!(await docker('logs', '--since', '5s', 'levi-worker-1')).includes('is ready')) seen.push(await running());
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  const { id } = await deployment;
+  expect(seen.slice(0, -5)).not.toContain(false);
+  expect(await docker('exec', containerName(id), 'sh', '-c', 'echo $MALLOC_ARENA_MAX')).toBe('2');
+  await waitFor('the service to stop again', async () => !(await running()), 30_000);
+  expect(await hello()).toBe('a static file\n');
+  await normal();
+});
+
 it('works behind a tunnel: closed to the outside, and apps know that visitors use HTTPS', async () => {
   await push(`${PREFIX}tunnel`, 'next16');
   await deployOk(await newProject('tunnel'));

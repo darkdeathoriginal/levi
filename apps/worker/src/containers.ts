@@ -66,7 +66,8 @@ export class Containers {
     const container = await this.#docker.createContainer({
       name,
       Image: spec.image,
-      Env: Object.entries({ ...spec.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0' }).map(([k, v]) => `${k}=${v}`),
+      // Two memory pools instead of eight for each processor. An app that sets it itself keeps its own value.
+      Env: Object.entries({ MALLOC_ARENA_MAX: '2', ...spec.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0' }).map(([k, v]) => `${k}=${v}`),
       Labels: { [LABEL]: '1', [DEPLOYMENT_LABEL]: spec.deploymentId },
       HostConfig: {
         NetworkMode: this.#config.appsNetwork,
