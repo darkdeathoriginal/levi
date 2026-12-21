@@ -1,44 +1,65 @@
 @import 'tailwindcss';
 
-/* Indigo denim and copper rivets. Every colour is a token, with a light and a dark value. */
+/* Black, white and grey. Blue is for links and focus, the other colours only ever mean a state. */
 :root {
   color-scheme: light dark;
-  --page: light-dark(#f3f4f7, #10131c);
-  --panel: light-dark(#ffffff, #181c28);
-  --line: light-dark(#d9dce5, #2b3142);
-  --ink: light-dark(#1a2033, #e7e9f1);
-  --muted: light-dark(#5a6278, #9aa2b8);
-  --denim: light-dark(#2f4580, #93abec);
-  --on-denim: light-dark(#ffffff, #10131c);
+  --page: light-dark(#fafafa, #000000);
+  --panel: light-dark(#ffffff, #0a0a0a);
+  --raised: light-dark(#ffffff, #141414);
+  --hover: light-dark(#f1f1f1, #1c1c1c);
+  --line: light-dark(#e6e6e6, #2a2a2a);
+  --line-strong: light-dark(#cfcfcf, #404040);
+  --ink: light-dark(#171717, #ededed);
+  --on-ink: light-dark(#ffffff, #0a0a0a);
+  --muted: light-dark(#5f5f5f, #a0a0a0);
+  --link: light-dark(#0060c7, #5cabff);
+  --good: light-dark(#17753a, #5fc77d);
+  --wait: light-dark(#9a4a00, #f2ad4b);
+  --bad: light-dark(#c2222b, #ff7078);
+  /* Levi's own mark. Used for nothing else. */
   --copper: light-dark(#a3541f, #e0955c);
-  --good: light-dark(#1e7145, #6cc795);
-  --bad: light-dark(#b02a37, #f08a93);
   /* Data series, in fixed order. Checked for colour blindness and contrast on both panel colours. */
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
+}
+/* Someone chose a theme. Without a choice, the system decides. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-page: var(--page);
   --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
   --color-muted: var(--muted);
-  --color-denim: var(--denim);
-  --color-on-denim: var(--on-denim);
-  --color-copper: var(--copper);
+  --color-link: var(--link);
   --color-good: var(--good);
+  --color-wait: var(--wait);
   --color-bad: var(--bad);
-  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --color-copper: var(--copper);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, Menlo, Consolas, monospace;
 }
 
 @layer base {
   body {
-    @apply bg-page font-sans text-[15px] text-ink;
+    @apply bg-page font-sans text-sm text-ink antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-denim;
+    @apply outline-2 outline-offset-2 outline-link;
   }
   button:not(:disabled),
   summary {
@@ -51,22 +72,43 @@
     @apply rounded-lg border border-line bg-panel;
   }
   .button {
-    @apply inline-flex items-center justify-center rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:border-muted disabled:opacity-60;
+    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line-strong bg-panel px-3 text-sm font-medium whitespace-nowrap hover:bg-hover disabled:opacity-60;
   }
   .button-primary {
-    @apply border-transparent bg-denim text-on-denim hover:border-transparent hover:opacity-90;
+    @apply border-transparent bg-ink text-on-ink hover:bg-ink hover:opacity-85;
   }
   .button-danger {
     @apply text-bad;
   }
+  /* A square button with only an icon in it. */
+  .button-icon {
+    @apply inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink;
+  }
   .input {
-    @apply w-full rounded-md border border-line bg-page px-3 py-1.5 text-sm placeholder:text-muted/70;
+    @apply h-8 w-full rounded-md border border-line-strong bg-panel px-2.5 text-sm placeholder:text-muted focus-visible:-outline-offset-1;
+  }
+  textarea.input {
+    @apply h-auto min-h-8 py-1.5;
   }
   .link {
-    @apply text-denim underline decoration-denim/40 underline-offset-3 hover:decoration-denim;
+    @apply text-link underline decoration-link/40 underline-offset-3 hover:decoration-link;
   }
-  /* Stitching, like the seam of a pair of jeans. */
-  .seam {
-    @apply border-t border-dashed border-line;
+  .ruled {
+    @apply border-t border-line;
+  }
+  /* A line in a menu, whether it is a link or a button. */
+  .menu-item {
+    @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-60;
+  }
+  .skeleton {
+    @apply rounded-md bg-hover motion-safe:animate-pulse;
+  }
+
+  /* Menus use the browser's own popovers. They are placed by script and stay invisible until then. */
+  [popover] {
+    @apply m-0 rounded-lg border border-line-strong bg-raised p-1 text-ink opacity-0 shadow-lg;
+  }
+  [popover][data-placed] {
+    @apply opacity-100;
   }
 }

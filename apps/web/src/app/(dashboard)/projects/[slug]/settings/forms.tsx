@@ -25,7 +25,7 @@ export function EnvForm({ slug }: { slug: string }) {
       <div className="flex flex-wrap items-center gap-4 text-sm">
         {(['production', 'preview'] as const).map((target) => (
           <label key={target} className="flex items-center gap-1.5 capitalize">
-            <input type="checkbox" name={target} defaultChecked={checked(target)} className="accent-denim" />
+            <input type="checkbox" name={target} defaultChecked={checked(target)} className="accent-ink" />
             {target}
           </label>
         ))}

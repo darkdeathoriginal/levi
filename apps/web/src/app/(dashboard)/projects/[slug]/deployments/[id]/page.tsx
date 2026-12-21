@@ -1,11 +1,13 @@
 import { branchHost, deploymentHost, isMoving, productionHost, wantedDeployments } from '@levi/core';
 import { findDeployment, listDeployments } from '@levi/db';
+import { ExternalLink, GitBranch } from 'lucide-react';
 import Link from 'next/link';
 import { AutoRefresh } from '../../../../../../components/auto-refresh.tsx';
-import { DeploymentActions } from '../../../../../../components/deployment-actions.tsx';
+import { DeploymentButtons } from '../../../../../../components/deployment-actions.tsx';
 import { LogViewer } from '../../../../../../components/log-viewer.tsx';
+import { PageHeader } from '../../../../../../components/page-header.tsx';
 import { LiveBadge, StateBadge } from '../../../../../../components/state-badge.tsx';
-import { duration, timeAgo } from '../../../../../../lib/format.ts';
+import { commitUrl, duration, pullUrl, timeAgo } from '../../../../../../lib/format.ts';
 import { loadDeployment } from '../../../../../../lib/load.ts';
 import { server } from '../../../../../../lib/server.ts';
 
@@ -25,28 +27,59 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
     ...(isLive || newest ? [deploymentHost(slug, id, domain)] : []),
   ];
 
+  const commit = commitUrl(project.repoUrl, deployment.commitSha);
+
   return (
     <div className="grid gap-5">
       <AutoRefresh active={project.requestedDeploymentId === id || isMoving(deployment.state)} />
+      <div className="-mb-5">
+        <PageHeader title={deployment.commitMessage ?? `Deployment ${id}`}>
+          <DeploymentButtons project={project} deployment={deployment} live={live} />
+          {hosts[0] && (
+            <a href={appUrl(hosts[0])} target="_blank" rel="noreferrer" className="button button-primary">
+              Visit
+              <ExternalLink aria-hidden className="size-3.5" />
+            </a>
+          )}
+        </PageHeader>
+      </div>
       <section className="panel p-5" aria-label="Deployment">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-4 lg:grid-cols-4">
           <div>
-            <div className="flex items-center gap-3">
+            <dt className="text-muted">State</dt>
+            <dd className="mt-0.5 flex items-center gap-2">
               <StateBadge state={deployment.state} />
               {isLive && <LiveBadge />}
-            </div>
-            <h2 className="mt-1 text-lg font-semibold">{deployment.commitMessage ?? `Deployment ${id}`}</h2>
-            <p className="text-sm text-muted">
-              {deployment.branch}
-              {deployment.commitSha && <span className="font-mono"> {deployment.commitSha.slice(0, 7)}</span>} ·{' '}
-              {timeAgo(deployment.createdAt)}
-              {deployment.startedAt && ` · ${duration(deployment.startedAt, deployment.finishedAt)}`}
-            </p>
+            </dd>
           </div>
-          <DeploymentActions project={project} deployment={deployment} live={live} />
-        </div>
+          <div>
+            <dt className="text-muted">For</dt>
+            <dd className="mt-0.5">{deployment.target === 'production' ? 'Production' : 'Preview'}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Started</dt>
+            <dd className="mt-0.5">
+              {timeAgo(deployment.createdAt)}
+              {deployment.startedAt && <span className="text-muted">, {duration(deployment.startedAt, deployment.finishedAt)}</span>}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-muted">Source</dt>
+            <dd className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              <GitBranch aria-hidden className="size-3.5 shrink-0 text-muted" />
+              <span className="truncate">{deployment.branch}</span>
+              {commit ? (
+                <a href={commit} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-muted hover:text-ink hover:underline">
+                  {deployment.commitSha?.slice(0, 7)}
+                </a>
+              ) : (
+                <span className="font-mono text-[13px] text-muted">{deployment.commitSha?.slice(0, 7)}</span>
+              )}
+            </dd>
+          </div>
+        </dl>
         {hosts.length > 0 && (
-          <ul className="seam mt-4 grid gap-1 pt-4 text-sm">
+          <ul className="ruled mt-4 grid gap-1 pt-4">
             {hosts.map((host) => (
               <li key={host}>
                 <a href={appUrl(host)} target="_blank" rel="noreferrer" className="link break-all">
@@ -57,19 +90,19 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
           </ul>
         )}
         {deployment.state === 'ready' && hosts.length === 0 && (
-          <p className="seam mt-4 pt-4 text-sm text-muted">
+          <p className="ruled mt-4 pt-4 text-sm text-muted">
             {deployment.retiredAt
               ? 'This version is stopped, because its branch or pull request was closed.'
               : `This version is stopped, because a newer one of ${deployment.branch} is running.`}
           </p>
         )}
         {deployment.state === 'waiting' && (
-          <div className="seam mt-4 pt-4 text-sm">
+          <div className="ruled mt-4 pt-4 text-sm">
             <p className="font-medium">This code comes from a fork, in pull request #{deployment.forkPull}.</p>
             <p className="mt-1 text-muted">
               Building it runs the code on your server and gives it this project&apos;s preview variables.{' '}
               <a
-                href={`${project.repoUrl.replace(/\.git$/, '')}/pull/${deployment.forkPull}/files`}
+                href={`${pullUrl(project.repoUrl, deployment.forkPull ?? 0)}/files`}
                 target="_blank"
                 rel="noreferrer"
                 className="link"
@@ -81,31 +114,26 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
           </div>
         )}
         {deployment.state === 'failed' && (
-          <div role="alert" className="seam mt-4 pt-4 text-sm">
+          <div role="alert" className="ruled mt-4 pt-4 text-sm">
             <p className="font-medium whitespace-pre-wrap text-bad [overflow-wrap:anywhere]">{deployment.error?.split('\n\n')[0]}</p>
             <p className="mt-1 text-muted">
               {live ? 'Production was not touched. The log below has the details.' : 'The log below has the details.'}
             </p>
           </div>
         )}
-        {deployment.state === 'canceled' && <p className="seam mt-4 pt-4 text-sm text-muted">{deployment.error}</p>}
+        {deployment.state === 'canceled' && <p className="ruled mt-4 pt-4 text-sm text-muted">{deployment.error}</p>}
       </section>
       {deployment.state !== 'waiting' && <LogViewer deploymentId={id} />}
-      <p className="flex gap-5 text-sm">
-        <Link href={`/projects/${slug}`} className="link">
-          All deployments
-        </Link>
-        {deployment.state === 'ready' && (
-          <>
+      {deployment.state === 'ready' && (
+        <p className="flex gap-5">
             <Link href={`/projects/${slug}/logs?deployment=${id}`} className="link">
               What this version printed
             </Link>
             <Link href={`/projects/${slug}/metrics?deployment=${id}`} className="link">
               Its metrics
             </Link>
-          </>
-        )}
-      </p>
+        </p>
+      )}
     </div>
   );
 }

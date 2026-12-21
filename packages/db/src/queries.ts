@@ -17,7 +17,7 @@ import {
   type RepoUrlOptions,
   shouldAutoPromote,
 } from '@levi/core';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
 import type { Db } from './index.ts';
 import { allowedEmails, buildLogChunks, deployments, envVars, projects, serverAlerts, sessions, users } from './schema.ts';
 
@@ -107,6 +107,66 @@ export async function listDeployments(db: Db, projectId: string, limit: number):
     .where(eq(deployments.projectId, projectId))
     .orderBy(desc(deployments.number))
     .limit(limit);
+}
+
+export interface DeploymentFilter {
+  projectId?: string;
+  branch?: string;
+  states?: readonly DeploymentState[];
+  target?: EnvTarget;
+  /** Only deployments older than the one with this number. */
+  before?: number;
+}
+
+/** Deployments with their project, newest first. */
+export async function searchDeployments(db: Db, filter: DeploymentFilter, limit: number) {
+  return db
+    .select({ deployment: deployments, project: projects })
+    .from(deployments)
+    .innerJoin(projects, eq(projects.id, deployments.projectId))
+    .where(
+      and(
+        isNull(projects.deletedAt),
+        filter.projectId ? eq(deployments.projectId, filter.projectId) : undefined,
+        filter.branch ? eq(deployments.branch, filter.branch) : undefined,
+        filter.states ? inArray(deployments.state, [...filter.states]) : undefined,
+        filter.target ? eq(deployments.target, filter.target) : undefined,
+        filter.before ? lt(deployments.number, filter.before) : undefined,
+      ),
+    )
+    .orderBy(desc(deployments.number))
+    .limit(limit);
+}
+
+/** Branches that were ever deployed, the most recently used first. */
+export async function listBranches(db: Db, projectId: string): Promise<string[]> {
+  const rows = await db
+    .select({ branch: deployments.branch })
+    .from(deployments)
+    .where(eq(deployments.projectId, projectId))
+    .groupBy(deployments.branch)
+    .orderBy(desc(max(deployments.number)))
+    .limit(100);
+  return rows.map((r) => r.branch);
+}
+
+/** The version before the live one that can go live again without a build. */
+export async function rollbackTarget(db: Db, live: Deployment): Promise<Deployment | undefined> {
+  const [target] = await db
+    .select()
+    .from(deployments)
+    .where(
+      and(
+        eq(deployments.projectId, live.projectId),
+        eq(deployments.state, 'ready'),
+        eq(deployments.target, 'production'),
+        isNotNull(deployments.image),
+        lt(deployments.number, live.number),
+      ),
+    )
+    .orderBy(desc(deployments.number))
+    .limit(1);
+  return target;
 }
 
 export async function findProject(db: Db, slug: string): Promise<Project | undefined> {

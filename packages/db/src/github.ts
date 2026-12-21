@@ -142,12 +142,14 @@ export async function hasOtherOpenPull(db: Db, pull: PullRequestInfo): Promise<b
   return rows.length === 1;
 }
 
-export const openPulls = (db: Db, projectId: string): Promise<PullRequest[]> =>
-  db
+export async function openPulls(db: Db, projectIds: string[]): Promise<PullRequest[]> {
+  if (!projectIds.length) return [];
+  return db
     .select()
     .from(pullRequests)
-    .where(and(eq(pullRequests.projectId, projectId), eq(pullRequests.isOpen, true)))
+    .where(and(inArray(pullRequests.projectId, projectIds), eq(pullRequests.isOpen, true)))
     .orderBy(desc(pullRequests.number));
+}
 
 /** Pull requests whose comment may need a change, each with the newest deployment of its branch. */
 export async function pullsToComment(db: Db) {

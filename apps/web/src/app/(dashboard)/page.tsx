@@ -3,6 +3,7 @@ import { listProjects } from '@levi/db';
 import Link from 'next/link';
 import { AutoRefresh } from '../../components/auto-refresh.tsx';
 import { StateBadge } from '../../components/state-badge.tsx';
+import { PageHeader } from '../../components/page-header.tsx';
 import { repoName, timeAgo } from '../../lib/format.ts';
 import { server } from '../../lib/server.ts';
 import { requireUser } from '../../lib/session.ts';
@@ -14,21 +15,20 @@ export default async function ProjectsPage() {
   return (
     <>
       <AutoRefresh active={projects.some((p) => p.latest && isMoving(p.latest.state))} />
-      <div className="mb-5 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Projects</h1>
+      <PageHeader title="Projects">
         <Link href="/new" className="button button-primary">
           New project
         </Link>
-      </div>
+      </PageHeader>
       {projects.length === 0 ? (
         <div className="panel px-6 py-12 text-center">
           <p className="font-medium">No projects yet</p>
           <p className="mt-1 text-muted">Add a Git repository with a React or Next.js app to deploy it.</p>
         </div>
       ) : (
-        <ul className="panel divide-y divide-dashed divide-line">
+        <ul className="panel divide-y divide-line">
           {projects.map(({ project, latest }) => (
-            <li key={project.id} className="relative flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-4 hover:bg-page/60">
+            <li key={project.id} className="relative flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 first:rounded-t-lg last:rounded-b-lg hover:bg-hover/50">
               <div className="min-w-0 flex-1 basis-60">
                 <Link href={`/projects/${project.slug}`} className="font-semibold after:absolute after:inset-0">
                   {project.slug}
@@ -36,7 +36,7 @@ export default async function ProjectsPage() {
                 <p className="truncate text-sm text-muted">{repoName(project.repoUrl)}</p>
               </div>
               {project.productionDeploymentId ? (
-                <a href={appUrl(productionHost(project.slug, domain))} target="_blank" rel="noreferrer" className="link relative text-sm">
+                <a href={appUrl(productionHost(project.slug, domain))} target="_blank" rel="noreferrer" className="relative text-muted hover:text-ink hover:underline">
                   {productionHost(project.slug, domain)}
                 </a>
               ) : (

@@ -293,6 +293,7 @@ it('says what is wrong after access was taken away, and forgets its keys on requ
   await waitFor('the project to be disconnected', async () => (await project()).githubRepoId === null);
   await page.goto(projectUrl);
   await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Deploy now' }).click();
   await page.waitForURL(/\/deployments\//);
   await page.getByRole('alert').getByText('Private repositories need the GitHub connection').waitFor({ timeout: 60_000 });
   expect(await hello(productionHost(slug, stack.domain))).toBe('three');

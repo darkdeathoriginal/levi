@@ -1,5 +1,6 @@
 import { listEnvVars } from '@levi/db';
 import { ActionButton } from '../../../../../components/action-button.tsx';
+import { PageHeader } from '../../../../../components/page-header.tsx';
 import { timeAgo } from '../../../../../lib/format.ts';
 import { loadProject } from '../../../../../lib/load.ts';
 import { server } from '../../../../../lib/server.ts';
@@ -15,8 +16,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   ] as const;
   return (
     <div className="grid gap-8">
+      <div className="-mb-8">
+        <PageHeader title="Settings" />
+      </div>
       <section aria-labelledby="env">
-        <h2 id="env" className="text-lg font-semibold">Environment variables</h2>
+        <h2 id="env" className="text-base font-semibold">Environment variables</h2>
         <p className="mt-1 mb-3 text-sm text-muted">
           Values are stored encrypted and never shown again. Changes need a new deployment, because names such as NEXT_PUBLIC_*
           are built into the app.
@@ -26,7 +30,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
           {groups.map(({ target, title, note }) => {
             const list = variables.filter((v) => v.target === target);
             return (
-              <div key={target} className="seam p-5">
+              <div key={target} className="ruled p-5">
                 <h3 className="text-sm font-medium">
                   {title} <span className="font-normal text-muted">{note}</span>
                 </h3>
@@ -52,7 +56,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         </div>
       </section>
       <section aria-labelledby="build">
-        <h2 id="build" className="mb-3 text-lg font-semibold">Build</h2>
+        <h2 id="build" className="mb-3 text-base font-semibold">Build</h2>
         <SettingsForm
           slug={project.slug}
           values={{
@@ -67,7 +71,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
         />
       </section>
       <section aria-labelledby="delete">
-        <h2 id="delete" className="mb-3 text-lg font-semibold">Delete project</h2>
+        <h2 id="delete" className="mb-3 text-base font-semibold">Delete project</h2>
         <DeleteForm slug={project.slug} />
       </section>
     </div>

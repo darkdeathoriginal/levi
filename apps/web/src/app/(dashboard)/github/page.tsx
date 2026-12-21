@@ -20,7 +20,7 @@ export default async function GithubPage({ searchParams }: { searchParams: Promi
   const app = await githubApp();
   return (
     <div className="mx-auto grid max-w-2xl gap-5">
-      <h1 className="text-2xl font-semibold">GitHub</h1>
+      <h1 className="text-xl font-semibold">GitHub</h1>
       {error && (
         <p role="alert" className="text-sm text-bad">
           {ERRORS[error] ?? ERRORS.failed}
@@ -80,11 +80,11 @@ async function Repositories({ load }: { load: () => Promise<{ id: number; fullNa
   }
   return (
     <section aria-labelledby="repos">
-      <h2 id="repos" className="mb-3 text-lg font-semibold">
+      <h2 id="repos" className="mb-3 text-base font-semibold">
         Repositories Levi can use
       </h2>
       {repos.length === 0 && <p className="text-muted">None yet. Choose them on GitHub.</p>}
-      <ul className="panel max-h-96 divide-y divide-dashed divide-line overflow-auto empty:hidden">
+      <ul className="panel max-h-96 divide-y divide-line overflow-auto empty:hidden">
         {repos.map((r) => (
           <li key={r.id} className="flex justify-between px-4 py-2 text-sm">
             <span className="min-w-0 truncate">{r.fullName}</span>

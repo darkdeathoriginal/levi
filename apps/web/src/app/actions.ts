@@ -20,7 +20,7 @@ import {
   updateProject,
 } from '@levi/db';
 import { appManifest } from '@levi/github';
-import { refresh } from 'next/cache';
+import { refresh, revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { randomBytes } from 'node:crypto';
@@ -54,7 +54,11 @@ async function attempt(change: () => Promise<string | void>, form?: FormData): P
 }
 
 async function finish({ goTo, ...state }: FormState & { goTo?: string }): Promise<FormState> {
-  if (goTo) redirect(goTo);
+  if (goTo) {
+    // The sidebar lists the projects, and is kept from page to page.
+    revalidatePath('/', 'layout');
+    redirect(goTo);
+  }
   refresh();
   return state;
 }

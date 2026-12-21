@@ -50,13 +50,13 @@ export function NewProjectForm({ repos, hint }: { repos: string[]; hint: ReactNo
           spellCheck={false}
         />
       </Field>
-      <details className="seam pt-4" key={state.values ? 'filled' : 'empty'} open={state.values !== undefined}>
+      <details className="ruled pt-4" key={state.values ? 'filled' : 'empty'} open={state.values !== undefined}>
         <summary className="text-sm font-medium">Build settings</summary>
         <div className="mt-4">
           <BuildFields values={values} />
         </div>
       </details>
-      <details className="seam pt-4">
+      <details className="ruled pt-4">
         <summary className="text-sm font-medium">Environment variables</summary>
         <div className="mt-4">
           <Field label="Contents of a .env file" hint="Stored encrypted, for production and previews.">
@@ -64,7 +64,7 @@ export function NewProjectForm({ repos, hint }: { repos: string[]; hint: ReactNo
           </Field>
         </div>
       </details>
-      <div className="seam flex flex-wrap items-center gap-3 pt-4">
+      <div className="ruled flex flex-wrap items-center gap-3 pt-4">
         <button type="submit" className="button button-primary" disabled={busy}>
           {busy ? 'Creating…' : 'Create and deploy'}
         </button>

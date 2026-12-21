@@ -2,6 +2,8 @@ import { createAuth } from '@levi/auth';
 import { containerName, productionHost } from '@levi/core';
 import { allowEmail, findDeployment, findProject, listDeployments, revokeEmail, users } from '@levi/db';
 import { eq } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { db, deleteTestProjects, docker, dockerStatus, logOf, pool, PREFIX, push, stack, waitFor } from '../../worker/test/stack.ts';
@@ -48,6 +50,7 @@ async function appText(): Promise<string> {
 async function pressDeploy() {
   await page.goto(projectUrl);
   await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Deploy now' }).click();
   await page.waitForURL(/\/deployments\//);
 }
 
@@ -94,7 +97,7 @@ it('signs in with a link, once', async () => {
   const link = await signInLink(EMAIL);
   await page.goto(link);
   await page.getByRole('heading', { name: 'Projects' }).waitFor();
-  await page.getByText(EMAIL).waitFor();
+  await page.getByRole('button', { name: `Account ${EMAIL}` }).waitFor();
 
   const other = await browser.newContext();
   const second = await other.newPage();
@@ -173,11 +176,15 @@ it('deploys again, then rolls back and turns automatic promotion on again', asyn
   expect(await appText()).toContain('label second one');
 
   await page.goto(projectUrl);
+  await page.getByRole('button', { name: 'Roll back', exact: true }).click();
   await page.getByRole('button', { name: 'Roll back to this' }).click();
   await page.getByText('because production was rolled back').waitFor({ timeout: 60_000 });
   expect(await appText()).toContain('label first one');
   expect((await project()).productionDeploymentId).toBe(firstId);
+  await page.getByRole('button', { name: /^Actions for/ }).first().click();
   await page.getByRole('button', { name: 'Make live' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Make live' }).waitFor({ state: 'hidden' });
 
   await page.getByRole('button', { name: 'Turn back on' }).click();
   await page.getByText('because production was rolled back').waitFor({ state: 'detached' });
@@ -206,12 +213,87 @@ it('shows why a build failed, and leaves production alone', async () => {
 
 it('fits on a phone', async () => {
   await page.setViewportSize({ width: 375, height: 700 });
-  for (const url of [stack.dashboardUrl, projectUrl, `${projectUrl}/deployments/${firstId}`, `${projectUrl}/settings`]) {
+  for (const path of ['', '/deployments', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
+    const url = stack.dashboardUrl + path;
     await page.goto(url);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, url).toBe(0);
   }
+  // The sections are at the bottom there.
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Overview' }).click();
+  await page.waitForURL(projectUrl);
   await page.setViewportSize({ width: 1280, height: 800 });
+});
+
+it('filters deployments, and keeps the filter in the address', async () => {
+  await page.goto(`${projectUrl}/deployments`);
+  const rows = page.getByRole('main').getByRole('listitem');
+  const all = await listDeployments(db, (await project()).id, 100);
+  expect(await rows.count()).toBe(all.length);
+  await page.getByRole('combobox', { name: 'State' }).selectOption('Failed');
+  await page.waitForURL(/\?state=failed$/);
+  await waitFor('the filtered list', async () => (await rows.count()) === all.filter((d) => d.state === 'failed').length);
+  await page.reload();
+  expect(await page.getByRole('combobox', { name: 'State' }).inputValue()).toBe('failed');
+  await page.getByRole('combobox', { name: 'Target' }).selectOption('Preview');
+  await page.getByText('No deployment matches').waitFor();
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await page.waitForURL(`${projectUrl}/deployments`);
+
+  // Nonsense in the address is not an error.
+  for (const query of ['state=nonsense&target=x&before=-1', 'before=99999999999999999999', "branch=%27%22%3Cb%3E"]) {
+    expect((await page.goto(`${projectUrl}/deployments?${query}`))!.status(), query).toBe(200);
+  }
+  await page.goto(`${stack.dashboardUrl}/deployments`);
+  await page.getByRole('main').getByRole('listitem').filter({ hasText: slug }).first().waitFor();
+});
+
+it('switches projects with the keyboard, and stays in the same section', async () => {
+  await page.goto(`${projectUrl}/logs`);
+  await page.getByRole('button', { name: `Project ${slug}, switch` }).press('Enter');
+  const search = page.getByRole('searchbox', { name: 'Find a project' });
+  await search.fill('no-such-project');
+  await page.getByText('No project has this name.').waitFor();
+  await search.fill(slug);
+  await search.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('href'))).toBe(`/projects/${slug}/logs`);
+  await page.keyboard.press('Escape');
+  await search.waitFor({ state: 'hidden' });
+});
+
+it('remembers the theme and the small sidebar', async () => {
+  await page.goto(stack.dashboardUrl);
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.getByRole('button', { name: /^Account/ }).click();
+  await page.getByRole('radio', { name: 'Dark' }).check({ force: true });
+  expect(await background()).toBe('rgb(0, 0, 0)');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Make the sidebar small' }).click();
+  await page.reload();
+  expect(await background()).toBe('rgb(0, 0, 0)');
+  await page.getByRole('link', { name: 'Deployments' }).waitFor();
+  await page.getByRole('button', { name: 'Show the sidebar' }).click();
+  await page.getByRole('button', { name: /^Account/ }).click();
+  await page.getByRole('radio', { name: 'System' }).check({ force: true });
+  expect(await background()).toBe('rgb(250, 250, 250)');
+});
+
+it('has no accessibility problems that can be found by a program', async () => {
+  const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    for (const path of ['', '/deployments', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
+      await page.goto(stack.dashboardUrl + path);
+      await page.evaluate(axe);
+      const problems = await page.evaluate(async () => {
+        const result = await (window as unknown as { axe: { run(): Promise<{ violations: { id: string; nodes: { target: unknown }[] }[] }> } }).axe.run();
+        return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => String(n.target)).join(', ')}`);
+      });
+      expect(problems, `${colorScheme} ${path}`).toEqual([]);
+    }
+  }
+  await page.emulateMedia({ colorScheme: null, reducedMotion: null });
 });
 
 it('needs the project name to delete it', async () => {
@@ -227,6 +309,7 @@ it('stops an open page from working once access is taken away', async () => {
   const before = (await newest()).id;
   await revokeEmail(db, EMAIL);
   await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Deploy now' }).click();
   await page.waitForURL(/\/login$/);
   expect((await newest()).id).toBe(before);
 });
@@ -241,6 +324,7 @@ it('deletes the project and signs out', async () => {
   expect(await page.getByRole('link', { name: slug, exact: true }).count()).toBe(0);
   await waitFor('the app to stop', async () => (await dockerStatus('inspect', containerName(firstId))).code !== 0);
 
+  await page.getByRole('button', { name: /^Account/ }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.waitForURL(/\/login$/);
   await page.goto(stack.dashboardUrl);

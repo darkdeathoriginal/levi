@@ -16,7 +16,7 @@ export default async function NewProjectPage() {
   });
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="mb-5 text-2xl font-semibold">New project</h1>
+      <h1 className="mb-5 text-xl font-semibold">New project</h1>
       <NewProjectForm
         repos={(repos ?? []).map((r) => r.url)}
         hint={

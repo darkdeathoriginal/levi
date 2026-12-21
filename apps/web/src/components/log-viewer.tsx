@@ -55,7 +55,7 @@ export function LogViewer({ deploymentId }: { deploymentId: string }) {
 
   return (
     <section className="panel overflow-hidden" aria-label="Build log">
-      <div className="flex items-center justify-between border-b border-dashed border-line px-4 py-2 text-sm">
+      <div className="flex items-center justify-between border-b border-line px-4 py-2 text-sm">
         <h2 className="font-medium">Build log</h2>
         <span role="status" className="text-muted">
           {connection === 'open' ? 'Following' : connection === 'lost' ? 'Connection lost, trying again…' : ''}

@@ -165,19 +165,19 @@ export function LogExplorer({ slug, start, deployments }: Props) {
         <label className="flex items-center gap-1.5">
           <input
             type="checkbox"
-            className="accent-denim"
+            className="accent-ink"
             checked={filter.errors}
             onChange={(e) => setFilter((f) => ({ ...f, errors: e.target.checked }))}
           />
           Errors only
         </label>
         <label className="flex items-center gap-1.5">
-          <input type="checkbox" className="accent-denim" checked={live} onChange={(e) => setLive(e.target.checked)} />
+          <input type="checkbox" className="accent-ink" checked={live} onChange={(e) => setLive(e.target.checked)} />
           Live
         </label>
       </div>
       <div className="panel overflow-hidden">
-        <p role="status" className="border-b border-dashed border-line px-4 py-2 text-[13px] text-muted">
+        <p role="status" className="border-b border-line px-4 py-2 text-[13px] text-muted">
           {state === 'loading'
             ? 'Loading…'
             : state === 'failed'

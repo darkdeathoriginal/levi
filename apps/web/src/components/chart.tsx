@@ -175,7 +175,8 @@ export function Chart({ title, unit = '', span, series, limit, area }: Props) {
           </div>
         )}
       </div>
-      {!empty && (
+      {/* Only in the browser: the server does not know the reader's time zone. */}
+      {!empty && width > 0 && (
         <details className="mt-1 text-[13px]">
           <summary className="text-muted">Show as a table</summary>
           <div className="mt-2 max-h-56 overflow-auto">

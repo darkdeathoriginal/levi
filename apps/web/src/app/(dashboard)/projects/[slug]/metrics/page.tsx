@@ -3,6 +3,7 @@ import { type ProjectMetrics, RANGES, type Range } from '@levi/telemetry';
 import Link from 'next/link';
 import { AutoRefresh } from '../../../../../components/auto-refresh.tsx';
 import { Chart } from '../../../../../components/chart.tsx';
+import { PageHeader } from '../../../../../components/page-header.tsx';
 import { loadProject } from '../../../../../lib/load.ts';
 import { server } from '../../../../../lib/server.ts';
 import { DeploymentSelect } from './deployment-select.tsx';
@@ -47,6 +48,9 @@ export default async function MetricsPage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-5">
       <AutoRefresh active every={15_000} />
+      <div className="-mb-5">
+        <PageHeader title="Metrics" />
+      </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm">
         <nav aria-label="Time range" className="flex flex-wrap gap-1">
           {Object.entries(RANGES).map(([key, { label }]) => (
@@ -98,7 +102,7 @@ export default async function MetricsPage({ params, searchParams }: Props) {
               title="Memory"
               unit="MB"
               span={span}
-              limit={data.memoryLimit ? { name: 'Limit', value: Math.round(data.memoryLimit / MB) } : undefined}
+              limit={data.totals.memoryLimit ? { name: 'Limit', value: Math.round(data.totals.memoryLimit / MB) } : undefined}
               series={[{ name: 'In use', points: data.memory.map((p) => ({ ...p, value: p.value === null ? null : p.value / MB })) }]}
             />
           </div>

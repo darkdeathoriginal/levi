@@ -14,5 +14,10 @@ export function duration(from: Date | null, to: Date | null): string | undefined
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+const webAddress = (repoUrl: string) => (repoUrl.startsWith('http') ? repoUrl.replace(/\.git$|\/$/g, '') : undefined);
+
+export const commitUrl = (repoUrl: string, sha: string | null) => (sha && webAddress(repoUrl) ? `${webAddress(repoUrl)}/commit/${sha}` : undefined);
+export const pullUrl = (repoUrl: string, number: number) => `${webAddress(repoUrl) ?? ''}/pull/${number}`;
+
 /** "https://github.com/you/shop.git" becomes "you/shop". */
 export const repoName = (url: string) => new URL(url).pathname.replace(/^\/+|\.git$/g, '');

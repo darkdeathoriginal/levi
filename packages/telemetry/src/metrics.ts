@@ -24,9 +24,17 @@ export const RANGES = {
 } as const;
 export type Range = keyof typeof RANGES;
 
-export interface ProjectMetrics {
-  totals: { requests: number; errorPercent: number | null; p95: number | null; memory: number | null };
+export interface MetricTotals {
+  requests: number;
+  errorPercent: number | null;
+  /** Seconds in which 95% of the requests were answered. */
+  p95: number | null;
+  memory: number | null;
   memoryLimit: number | null;
+}
+
+export interface ProjectMetrics {
+  totals: MetricTotals;
   requests: MetricPoint[];
   errors: MetricPoint[];
   p50: MetricPoint[];
@@ -50,6 +58,12 @@ function selector({ project, deployment }: MetricScope, extra = ''): string {
   for (const value of [project, deployment]) if (value !== undefined && !/^[a-z0-9-]{1,64}$/.test(value)) throw new Error('Not an id');
   return `{project="${project}",${deployment ? `deployment="${deployment}"` : 'target="production"'}${extra}}`;
 }
+
+/** Percent of the requests that were answered with 500 or above. Nothing if there were no requests. */
+const errorShare = (scope: MetricScope, window: string) =>
+  `100 * (sum(increase(levi_requests_total${selector(scope, ',status="5xx"')}${window})) default 0) / (sum(increase(levi_requests_total${selector(scope)}${window})) > 0)`;
+const quantile = (scope: MetricScope, q: number, window: string) =>
+  `histogram_quantile(${q}, sum(increase(levi_request_seconds_bucket${selector(scope)}${window})) by (le))`;
 
 /** VictoriaMetrics. */
 export class MetricStore {
@@ -97,35 +111,40 @@ export class MetricStore {
     return Number.isFinite(value) ? value : null;
   }
 
+  /** The figures of a whole period, up to now. */
+  async totals(scope: MetricScope, seconds: number): Promise<MetricTotals> {
+    const now = Math.floor(Date.now() / 1000);
+    const whole = `[${seconds}s]`;
+    const all = selector(scope);
+    const [requests, errorPercent, p95, memory, memoryLimit] = await Promise.all([
+      this.#now(`sum(increase(levi_requests_total${all}${whole}))`, now),
+      this.#now(errorShare(scope, whole), now),
+      this.#now(quantile(scope, 0.95, whole), now),
+      this.#now(`max(levi_memory_bytes${all})`, now),
+      this.#now(`max(last_over_time(levi_memory_limit_bytes${all}${whole}))`, now),
+    ]);
+    return { requests: Math.round(requests ?? 0), errorPercent, p95, memory, memoryLimit };
+  }
+
   async project(scope: MetricScope, range: Range): Promise<ProjectMetrics> {
     const { seconds, step } = RANGES[range];
     const now = Math.floor(Date.now() / 1000);
     const end = Math.floor(now / step) * step;
     const start = end - seconds;
     const window = `[${Math.max(step, MIN_WINDOW)}s]`;
-    const whole = `[${seconds}s]`;
     const all = selector(scope);
-    const failed = selector(scope, ',status="5xx"');
-    const share = (w: string) =>
-      `100 * (sum(increase(levi_requests_total${failed}${w})) default 0) / (sum(increase(levi_requests_total${all}${w})) > 0)`;
-    const quantile = (q: number, w: string) => `histogram_quantile(${q}, sum(increase(levi_request_seconds_bucket${all}${w})) by (le))`;
     const series = (query: string) => this.#range(query, start, end, step);
 
-    const [requests, errors, p50, p95, cpu, memory, total, errorPercent, p95Total, memoryNow, memoryLimit] = await Promise.all([
+    const [totals, requests, errors, p50, p95, cpu, memory] = await Promise.all([
+      this.totals(scope, seconds),
       series(`(sum(rate(levi_requests_total${all}${window})) default 0) * 60`),
-      series(share(window)),
-      series(quantile(0.5, window)),
-      series(quantile(0.95, window)),
+      series(errorShare(scope, window)),
+      series(quantile(scope, 0.5, window)),
+      series(quantile(scope, 0.95, window)),
       // During a switch two versions run at once. Showing the busier one is closer to the truth than adding them.
       series(`max(sum(rate(levi_cpu_seconds_total${all}${window})) by (deployment)) * 100`),
       series(`max(max_over_time(levi_memory_bytes${all}${window}))`),
-      this.#now(`sum(increase(levi_requests_total${all}${whole}))`, now),
-      this.#now(share(whole), now),
-      this.#now(quantile(0.95, whole), now),
-      this.#now(`max(levi_memory_bytes${all})`, now),
-      this.#now(`max(last_over_time(levi_memory_limit_bytes${all}${whole}))`, now),
     ]);
-    const totals = { requests: Math.round(total ?? 0), errorPercent, p95: p95Total, memory: memoryNow };
-    return { totals, memoryLimit, requests, errors, p50, p95, cpu, memory };
+    return { totals, requests, errors, p50, p95, cpu, memory };
   }
 }
