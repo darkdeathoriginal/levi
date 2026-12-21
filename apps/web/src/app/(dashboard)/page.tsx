@@ -23,7 +23,7 @@ export default async function ProjectsPage() {
       {projects.length === 0 ? (
         <div className="panel px-6 py-12 text-center">
           <p className="font-medium">No projects yet</p>
-          <p className="mt-1 text-muted">Add a Git repository with a React or Next.js app to deploy it.</p>
+          <p className="mt-1 text-muted">Levi is ready for his first mission. Add a Git repository with a React or Next.js app.</p>
         </div>
       ) : (
         <ul className="panel divide-y divide-line">

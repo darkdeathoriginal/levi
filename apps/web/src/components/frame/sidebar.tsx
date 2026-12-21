@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import { SIDEBAR_COOKIE, type Theme } from '../../lib/preferences.ts';
 import { remember } from '../../lib/remember.ts';
+import { Mark } from '../mark.tsx';
 import { AccountMenu } from './account-menu.tsx';
 import { isCurrent, sectionsOf, whereIs } from './sections.ts';
 import { Switcher, type SwitcherProject } from './switcher.tsx';
@@ -16,8 +17,6 @@ interface Props {
   theme: Theme;
   startSmall: boolean;
 }
-
-export const Mark = () => <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-copper" />;
 
 export function Sidebar({ projects, email, theme, startSmall }: Props) {
   const path = usePathname();

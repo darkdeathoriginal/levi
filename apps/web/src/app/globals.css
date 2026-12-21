@@ -17,7 +17,7 @@
   --wait: light-dark(#9a4a00, #f2ad4b);
   --bad: light-dark(#c2222b, #ff7078);
   /* Levi's own mark. Used for nothing else. */
-  --copper: light-dark(#a3541f, #e0955c);
+  --cape: #2f4a3c;
   /* Data series, in fixed order. Checked for colour blindness and contrast on both panel colours. */
   --series-1: light-dark(#257de0, #338ced);
   --series-2: light-dark(#f47230, #e76624);
@@ -44,7 +44,7 @@
   --color-good: var(--good);
   --color-wait: var(--wait);
   --color-bad: var(--bad);
-  --color-copper: var(--copper);
+  --color-cape: var(--cape);
   --font-sans: var(--font-geist-sans), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, Menlo, Consolas, monospace;
 }
@@ -102,6 +102,25 @@
   }
   .skeleton {
     @apply rounded-md bg-hover motion-safe:animate-pulse;
+  }
+
+  .mark-left,
+  .mark-right {
+    transform-origin: 0 0;
+    @apply motion-safe:transition-transform motion-safe:duration-200;
+  }
+  .mark-left {
+    transform: translate(16px, 14.6px) scaleX(-1) rotate(40deg) translate(-16px, -13.6px);
+  }
+  .mark-right {
+    transform: translate(16px, 14.6px) rotate(40deg) translate(-16px, -13.6px);
+  }
+  /* A quick cut when the mark is pointed at. */
+  a:hover .mark-left {
+    transform: translate(16px, 14.6px) scaleX(-1) rotate(66deg) translate(-16px, -13.6px);
+  }
+  a:hover .mark-right {
+    transform: translate(16px, 14.6px) rotate(66deg) translate(-16px, -13.6px);
   }
 
   /* Menus use the browser's own popovers. They are placed by script and stay invisible until then. */

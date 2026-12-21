@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Fragment } from 'react';
 import type { Theme } from '../../lib/preferences.ts';
+import { Mark } from '../mark.tsx';
 import { AccountMenu } from './account-menu.tsx';
 import { isCurrent, sectionsOf, whereIs } from './sections.ts';
-import { Mark } from './sidebar.tsx';
 import { Switcher, type SwitcherProject } from './switcher.tsx';
 
 /** Where we are, as links to every step above. */
@@ -50,7 +50,7 @@ export function TopBar({ projects, email, theme }: { projects: SwitcherProject[]
       <Path />
       <div className="flex min-w-0 flex-1 items-center gap-3 md:hidden">
         <Link href="/" aria-label="Levi, all projects" className="flex p-1">
-          <Mark />
+          <Mark className="size-6" />
         </Link>
         <div className="max-w-56 min-w-0 flex-1">
           <Switcher projects={projects} />

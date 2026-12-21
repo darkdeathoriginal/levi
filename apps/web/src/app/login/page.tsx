@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import { Mark } from '../../components/mark.tsx';
 import { server } from '../../lib/server.ts';
 import { currentUser } from '../../lib/session.ts';
 import { GithubButton } from './github-button.tsx';
@@ -12,7 +13,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const hasGithub = (await server().githubLogin()) !== undefined;
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-5 px-4">
-      <h1 className="text-2xl font-semibold">Sign in to Levi</h1>
+      <div>
+        <Mark className="mb-4 size-12" />
+        <h1 className="text-2xl font-semibold">Sign in to Levi</h1>
+        <p className="mt-1 text-muted">Fast, precise and spotless, like the captain.</p>
+      </div>
       {error && (
         <p role="alert" className="text-sm text-bad">
           That did not work. The link may be used or expired, or your address may not have access.
