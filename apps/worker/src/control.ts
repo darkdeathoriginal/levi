@@ -1,4 +1,4 @@
-import { imagesToKeep, isMoving, renderRoutes, wantedDeployments } from '@levi/core';
+import { containerName, folderPath, imagesToKeep, isMoving, renderRoutes, usesStorage, volumeName, wantedDeployments } from '@levi/core';
 import {
   canceledInProgress,
   CANCELED,
@@ -7,6 +7,7 @@ import {
   type Deployment,
   failPromotion,
   finishPromotion,
+  goesLive,
   loadEverything,
   markReady,
   pendingPromotions,
@@ -24,6 +25,7 @@ import type { Telemetry } from './telemetry.ts';
 /**
  * Makes the running containers and routes match the database. Every change of what is live goes
  * through here, one at a time, and always in this order: start new, switch routes, stop old.
+ * An app that keeps data is the exception: two versions could spoil it, so the old one stops first.
  */
 export class Control {
   readonly #config: Config;
@@ -65,7 +67,67 @@ export class Control {
       env: readEnvSnapshot(this.#config.masterKey, deployment),
       memoryMb: project.memoryMb,
       healthPath: project.healthPath,
+      storage:
+        usesStorage(project, deployment) && deployment.kind === 'server'
+          ? project.storage.map((folder) => ({
+              volume: volumeName(project.id, folder),
+              path: folderPath(project.rootDir, folder),
+              labels: { 'levi.data': '1', 'levi.project': project.slug, 'levi.folder': folder },
+            }))
+          : [],
     };
+  }
+
+  /** Starts a version. If it uses the stored data, every other version that could be using it stops first. */
+  async #start(project: ProjectWithDeployments, deployment: Deployment, signal: AbortSignal): Promise<void> {
+    const spec = this.spec(project, deployment);
+    if (usesStorage(project, deployment)) {
+      await this.#containers.prepareStorage(spec);
+      const others = new Set(project.deployments.filter((d) => d.target === 'production' && d.id !== deployment.id).map((d) => d.id));
+      for (const c of await this.#containers.list()) if (others.has(c.deploymentId)) await this.#containers.remove(c.id);
+    }
+    await this.#containers.start(spec, signal);
+  }
+
+  /** After a failed switch of an app that keeps data. If this fails too, the next run tries again. */
+  async #bringBack(project: ProjectWithDeployments): Promise<void> {
+    const live = project.deployments.find((d) => d.id === project.productionDeploymentId);
+    if (!live?.image || (await this.#runningIds()).has(live.id)) return;
+    await this.#start(project, live, this.#signal).catch((error: Error) => {
+      console.error(`${project.slug}: ${live.id} did not come back yet:`, error.message);
+    });
+  }
+
+  /**
+   * The last steps of a deployment whose app keeps data. If it goes live, it takes the place of the running
+   * version. Otherwise it does not run at all until someone makes it live.
+   */
+  takeOver(deployment: Deployment, signal: AbortSignal, log: (line: string) => void): Promise<{ promoted: boolean } | undefined> {
+    return this.#exclusive(async () => {
+      signal.throwIfAborted();
+      const project = (await loadEverything(this.#db)).find((p) => p.id === deployment.projectId && !p.deletedAt);
+      if (!project) return undefined;
+      const current = project.deployments.find((d) => d.id === project.productionDeploymentId);
+      const starts = goesLive(project, deployment, current);
+      let result: { promoted: boolean } | undefined;
+      try {
+        if (starts) {
+          log(current ? 'Starting the app in place of the running version, because only one may use the stored data' : 'Starting the app');
+          await this.#start(project, deployment, signal);
+        }
+        result = await markReady(this.#db, deployment, this.#publish);
+      } catch (error) {
+        if (starts) {
+          await this.#containers.remove(containerName(deployment.id));
+          log('Bringing the previous version back');
+          await this.#bringBack(project);
+        }
+        throw error;
+      }
+      // This also puts things right if the project's settings changed a moment ago.
+      await this.#sync().catch((error: Error) => console.error('Clean-up is delayed:', error.message));
+      return result;
+    });
   }
 
   /** Makes a healthy new deployment available. Undefined if its project was deleted meanwhile. */
@@ -86,14 +148,19 @@ export class Control {
   /** Carries out requested promotions, then repairs whatever differs from the database. */
   reconcile(): Promise<void> {
     return this.#exclusive(async () => {
-      for (const { project, target } of await pendingPromotions(this.#db)) {
+      for (const { project: { id }, target } of await pendingPromotions(this.#db)) {
+        const project = (await loadEverything(this.#db)).find((p) => p.id === id);
+        if (!project) continue;
         try {
           const running = await this.#runningIds();
-          if (!running.has(target.id)) await this.#containers.start(this.spec(project, target), this.#signal);
+          // It may still run without the data, from before the project kept any.
+          const withoutData = usesStorage(project, target) && target.id !== project.productionDeploymentId;
+          if (!running.has(target.id) || withoutData) await this.#start(project, target, this.#signal);
           await finishPromotion(this.#db, project.id, target, this.#publish);
           console.log(`${project.slug}: production is now ${target.id}`);
         } catch (error) {
           this.#signal.throwIfAborted();
+          if (usesStorage(project, target)) await this.#bringBack(project);
           await failPromotion(this.#db, project.id, target, (error as Error).message);
           console.error(`${project.slug}: ${target.id} could not go live:`, (error as Error).message);
         }
@@ -117,7 +184,7 @@ export class Control {
     const running = await this.#runningIds();
     const tags = await this.#containers.imageTags();
     for (const project of active) {
-      for (const deployment of wantedDeployments(project.deployments, project.productionDeploymentId)) {
+      for (const deployment of wantedDeployments(project.deployments, project.productionDeploymentId, project.storage.length > 0)) {
         wanted.add(deployment.id);
         // Without an image, a new build of the same commit is on its way, or has failed.
         if (running.has(deployment.id) || !deployment.image) continue;
@@ -127,7 +194,7 @@ export class Control {
         }
         console.log(`${project.slug}: ${deployment.id} should be running; starting it`);
         try {
-          await this.#containers.start(this.spec(project, deployment), this.#signal);
+          await this.#start(project, deployment, this.#signal);
         } catch (error) {
           this.#signal.throwIfAborted();
           console.error(`${project.slug}: ${deployment.id} did not start:`, (error as Error).message);

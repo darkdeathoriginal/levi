@@ -22,6 +22,14 @@ export interface AppSpec {
   env: EnvVars;
   memoryMb: number;
   healthPath: string;
+  storage: StoredFolder[];
+}
+
+/** A folder of an app that is kept in a volume. */
+export interface StoredFolder {
+  volume: string;
+  path: string;
+  labels: Record<string, string>;
 }
 
 /** Calls the app on its network address, so a server that only listens on localhost does not pass. */
@@ -31,6 +39,8 @@ fetch('http://' + require('os').hostname() + ':${APP_PORT}' + process.argv[1], {
   .catch((e) => { console.log('did not answer (' + (e.cause?.code ?? e.name) + ')'); process.exit(1); });`;
 
 export const isNotFound = (error: unknown) => (error as { statusCode?: number }).statusCode === 404;
+
+const mounts = (folders: StoredFolder[]) => folders.map((f) => ({ Type: 'volume' as const, Source: f.volume, Target: f.path }));
 
 /** Docker prefixes each piece of output with 8 bytes: the stream, then the length. */
 function demux(data: Buffer): string {
@@ -58,6 +68,35 @@ export class Containers {
     return all.map((c) => ({ id: c.Id, deploymentId: c.Labels[DEPLOYMENT_LABEL]!, running: c.State === 'running' }));
   }
 
+  /** Makes sure that the folders exist and that the app may write to them. A new one starts as it is in the image. */
+  async prepareStorage(spec: AppSpec): Promise<void> {
+    if (!spec.storage.length) return;
+    for (const { volume, labels } of spec.storage) await this.#docker.createVolume({ Name: volume, Labels: labels });
+    const name = `${containerName(spec.deploymentId)}-storage`;
+    await this.#discard(name);
+    const container = await this.#docker.createContainer({
+      name,
+      Image: spec.image,
+      User: '0',
+      Entrypoint: ['chown', 'node:node'],
+      Cmd: spec.storage.map((f) => f.path),
+      HostConfig: { NetworkMode: 'none', CapDrop: ['ALL'], CapAdd: ['CHOWN'], Mounts: mounts(spec.storage) },
+    });
+    try {
+      await container.start();
+      const { StatusCode } = (await container.wait()) as { StatusCode: number };
+      if (StatusCode !== 0) throw new Error(`The lasting folders could not be prepared: ${await this.#recentLogs(container)}`);
+    } finally {
+      await this.#discard(name);
+    }
+  }
+
+  async #discard(name: string): Promise<void> {
+    await this.#docker.getContainer(name).remove({ force: true }).catch((error: unknown) => {
+      if (!isNotFound(error)) throw error;
+    });
+  }
+
   /** Starts a container and waits until it answers. If it never does, it is removed again. */
   async start(spec: AppSpec, signal: AbortSignal): Promise<void> {
     const name = containerName(spec.deploymentId);
@@ -78,6 +117,7 @@ export class Containers {
         CapDrop: ['ALL'],
         SecurityOpt: ['no-new-privileges'],
         Init: true,
+        Mounts: mounts(spec.storage),
         LogConfig: { Type: 'json-file', Config: { 'max-size': '10m', 'max-file': '3' } },
       },
     });

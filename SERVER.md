@@ -77,9 +77,32 @@ so on. Levi runs the script itself, after `prestart` if there is one, so no `npm
 - If `/` answers with 500 or above, set another health path.
 - The image contains the whole project with all its dependencies, so it is larger than that of a Next.js app.
 
+## Apps that keep files
+
+Each deployment starts from the code in Git, so files that an app saves are gone after the next one. To keep them, name
+their folders under **Lasting folders** in the project's settings, such as `data, uploads`, and deploy. Folders count from
+the app's own folder.
+
+- **Only the live version uses them.** The running version stops before the next one starts, so each deployment or
+  rollback interrupts the app for some seconds. If the new version does not start, the old one comes back.
+- A version that does not go live by itself, as after a rollback, is built but does not run until you make it live.
+- Previews get an empty folder of their own, never the real data.
+- A rollback goes back to the old code, not to the old data.
+- **SQLite:** put the database in a folder of its own, and point the app there, for example with
+  `DATABASE_URL=file:./data/app.db`. A folder that also holds code, such as `prisma`, would hide later versions of it.
+
+To bring in files that an app already has on this server, deploy it to Levi once, stop the old program, and copy them:
+
+```sh
+levi data import my-app data /root/my-app/data
+```
+
+This replaces the folder, after a backup. `levi data` lists the folders and their sizes. Deleting a project leaves its data
+on the server; `levi data delete <volume>` removes it for good.
+
 ## What cannot move to Levi yet
 
-- **Apps that keep files**, such as an SQLite database or uploads. Each deployment starts with an empty disk.
+- **Apps with an address outside your domain for apps.** Levi has no custom domains yet.
 - Apps that reach something on the server through `localhost`. Inside Levi, `localhost` is the app itself.
 
 ## The `levi` command
@@ -89,6 +112,7 @@ so on. Levi runs the script itself, after `prestart` if there is one, so no `npm
 | `levi login you@example.com` | Allows someone and prints a sign-in link |
 | `levi status` | Shows the services, the disk and the newest backup |
 | `levi server-logs worker` | Follows the log of Levi itself |
+| `levi data` | Shows the lasting folders of apps, copies files in, and deletes old ones |
 | `levi backup` | Backs up now |
 | `levi restore <file>` | Goes back to a backup |
 | `levi update` | Backs up, then installs the newest version |
@@ -109,17 +133,26 @@ Every night the database goes to `infra/backups`, and the newest 14 are kept. Th
 deployments, build logs and encrypted variables, but not the apps: those are built again from Git. What apps printed and
 their metrics are not in a backup either.
 
+Lasting folders of apps are saved at the same time, each as a `.tar.gz` in a folder next to the database's file. SQLite
+databases are copied safely while they are in use. A folder that did not change shares its file with the backup before, so
+it takes no extra space. To go back to one:
+
+```sh
+levi data import my-app data infra/backups/levi-20270101-030000.data/my-app.1a2b3c4d/data.tar.gz
+```
+
 These files are on the same disk as everything else. To keep copies elsewhere, create an executable
-`infra/after-backup.sh`. It gets the path of each new backup. With [rclone](https://rclone.org), for example:
+`infra/after-backup.sh`. It gets the path of each new backup, and then the folder with the data of apps if there is any. With [rclone](https://rclone.org), for example:
 
 ```sh
 #!/bin/sh
-exec rclone copy "$1" my-storage:levi
+rclone copy "$1" my-storage:levi
+[ -z "$2" ] || rclone copy "$2" "my-storage:levi/$(basename "$2")"
 ```
 
 **When the server is lost:** on a new one, clone the repository, put your saved key in `infra/secrets/master.key`, run the
 installer, then `levi restore <file>`. The installer keeps a key that is already there. Levi sees that the images are
-missing and builds the apps again. Previews from forks need a new approval.
+missing and builds the apps again. They start with empty lasting folders: bring those back with `levi data import`. Previews from forks need a new approval.
 
 ## Alerts
 

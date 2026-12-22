@@ -217,7 +217,7 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
   const meta = path.join(jobDir, 'meta');
   const exports = toShellExports(env);
   const heapMb = Math.floor((config.buildMemoryMb / config.buildSlots) * 0.75);
-  await writeFile(dockerfile, renderDockerfile(plan, { projectId: project.id, heapMb, isFork: deployment.forkPull !== null }));
+  await writeFile(dockerfile, renderDockerfile(plan, { projectId: project.id, heapMb, isFork: deployment.forkPull !== null, storage: project.storage }));
   // BuildKit uses this file instead of any .dockerignore in the repository.
   await writeFile(`${dockerfile}.dockerignore`, DOCKERIGNORE);
   await writeFile(secrets, exports, { mode: 0o600 });

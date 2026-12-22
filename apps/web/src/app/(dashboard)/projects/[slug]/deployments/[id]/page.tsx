@@ -20,7 +20,7 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
 
   // Only deployments that should be running have an address that answers.
   const recent = await listDeployments(db, project.id, 200);
-  const newest = wantedDeployments(recent, null).some((d) => d.id === id);
+  const newest = wantedDeployments(recent, null, project.storage.length > 0).some((d) => d.id === id);
   const hosts = [
     ...(isLive ? [productionHost(slug, domain)] : []),
     ...(newest ? [branchHost(slug, deployment.branch, domain)] : []),

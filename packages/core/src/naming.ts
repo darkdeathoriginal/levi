@@ -16,7 +16,7 @@ export function assertProjectSlug(slug: string): void {
   if (slug.includes('-git-')) throw new InputError('A project name cannot contain "-git-"; branch URLs use it');
 }
 
-const shortHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 6);
+export const shortHash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 6);
 
 export const productionHost = (slug: string, domain: string) => `${slug}.${domain}`;
 export const deploymentHost = (slug: string, id: string, domain: string) => `${slug}-${id}.${domain}`;

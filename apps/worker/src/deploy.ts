@@ -1,4 +1,4 @@
-import { containerName, type DeploymentState, deploymentHost, imageTag, productionHost } from '@levi/core';
+import { containerName, type DeploymentState, deploymentHost, imageTag, productionHost, usesStorage } from '@levi/core';
 import { type Db, type Deployment, type Project, readEnvSnapshot, transition, updateDeployment } from '@levi/db';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -57,16 +57,23 @@ export async function deploy(context: DeployContext, project: Project, deploymen
 
     if (!(await transition(db, deployment.id, 'building', 'starting', { image, kind }))) return;
     state = 'starting';
-    log.line('Starting the app');
-    await containers.start(control.spec(project, { ...deployment, image, kind }), signal);
-
-    const result = await control.finishDeployment(deployment);
+    const built = { ...deployment, image, kind };
+    const keepsData = usesStorage(project, deployment);
+    let result: { promoted: boolean } | undefined;
+    if (keepsData) {
+      result = await control.takeOver(built, signal, log.line);
+    } else {
+      log.line('Starting the app');
+      await containers.start(control.spec(project, built), signal);
+      result = await control.finishDeployment(built);
+    }
     if (!result) {
       await containers.remove(containerName(deployment.id));
       return;
     }
     state = 'ready';
-    log.line(`Ready at ${deploymentHost(project.slug, deployment.id, config.domain)}`);
+    if (keepsData && !result.promoted) log.line('Ready, but not running: only the live version may use the stored data. It starts when you make it live');
+    else log.line(`Ready at ${deploymentHost(project.slug, deployment.id, config.domain)}`);
     if (result.promoted) log.line(`Live at ${productionHost(project.slug, config.domain)}`);
     console.log(`${project.slug}: ${deployment.id} is ready${result.promoted ? ' and live' : ''}`);
   } catch (error) {

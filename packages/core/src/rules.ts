@@ -27,6 +27,7 @@ export interface DeploymentRef {
   state: DeploymentState;
   /** Set when its branch or pull request was closed. */
   retiredAt: Date | null;
+  target?: 'production' | 'preview';
 }
 
 export interface ProjectRef {
@@ -50,11 +51,18 @@ export const pausesAutoPromote = (
   current: Pick<DeploymentRef, 'number'> | undefined,
 ) => current !== undefined && target.number < current.number;
 
-/** What should be running: production, plus the newest ready deployment of every open branch. */
-export function wantedDeployments<T extends DeploymentRef>(deployments: readonly T[], productionId: string | null): T[] {
+/**
+ * What should be running: production, plus the newest ready deployment of every open branch. If the app keeps
+ * data, only the live version may have it, so other versions of the production branch do not run.
+ */
+export function wantedDeployments<T extends DeploymentRef>(
+  deployments: readonly T[],
+  productionId: string | null,
+  keepsData = false,
+): T[] {
   const newest = new Map<string, T>();
   for (const d of deployments) {
-    if (d.state !== 'ready' || d.retiredAt) continue;
+    if (d.state !== 'ready' || d.retiredAt || (keepsData && d.target === 'production')) continue;
     const seen = newest.get(d.branch);
     if (!seen || d.number > seen.number) newest.set(d.branch, d);
   }

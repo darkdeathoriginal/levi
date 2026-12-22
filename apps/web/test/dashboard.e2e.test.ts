@@ -173,6 +173,24 @@ it('changes a variable, without ever showing a value', async () => {
   await page.getByRole('button', { name: 'Remove SECRET_TOKEN from production' }).waitFor();
 });
 
+it('sets the lasting folders of an app, and explains a wrong one', async () => {
+  await page.goto(`${projectUrl}/settings`);
+  const form = page.locator('form', { has: page.getByLabel('Lasting folders') });
+  const save = async (value: string, answer: RegExp) => {
+    await form.getByLabel('Lasting folders').fill(value);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await form.getByText(answer).waitFor();
+  };
+  await save('data, ../secrets', /Not a folder inside the repository/);
+  await save('uploads, data', /Saved/);
+  expect((await project())!.storage).toEqual(['data', 'uploads']);
+  await page.reload();
+  expect(await form.getByLabel('Lasting folders').inputValue()).toBe('data, uploads');
+  await page.getByText('Its lasting folders stay on the server').waitFor();
+  await save('', /Saved/);
+  await waitFor('the change', async () => (await project())!.storage.length === 0);
+});
+
 it('deploys again, then rolls back and turns automatic promotion on again', async () => {
   await pressDeploy();
   await state('Live').waitFor({ timeout: BUILD_MS });

@@ -53,7 +53,7 @@ export function assertForkBranch(label: string): void {
 export function normalizeRootDir(value: string): string {
   const parts = value.replaceAll('\\', '/').split('/').filter((p) => p && p !== '.');
   if (value.startsWith('/') || parts.includes('..') || parts.some((p) => !/^[\w@.()[\]-]+$/.test(p))) {
-    throw new InputError(`Invalid root directory: ${JSON.stringify(value)}`);
+    throw new InputError(`Not a folder inside the repository: ${JSON.stringify(value)}`);
   }
   return parts.join('/');
 }

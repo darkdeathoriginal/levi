@@ -78,6 +78,7 @@ const buildSettings = (form: FormData) => ({
   buildCommand: optional(form, 'buildCommand'),
   outputDir: optional(form, 'outputDir'),
   startCommand: optional(form, 'startCommand'),
+  storage: text(form, 'storage').split(/[\s,]+/).filter(Boolean),
   nodeVersion: optional(form, 'nodeVersion'),
   healthPath: text(form, 'healthPath') || '/',
 });

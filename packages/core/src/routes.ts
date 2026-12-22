@@ -8,6 +8,7 @@ export interface RoutedProject {
   slug: string;
   productionBranch: string;
   productionDeploymentId: string | null;
+  storage?: readonly string[];
   deployments: readonly DeploymentRef[];
 }
 
@@ -25,7 +26,7 @@ export function hostnames(projects: readonly RoutedProject[], domain: string) {
   const add = (host: string, deploymentId: string, production: boolean) => {
     if (!hosts.has(host)) hosts.set(host, { deploymentId, production });
   };
-  const live = projects.map((p) => ({ ...p, wanted: wantedDeployments(p.deployments, p.productionDeploymentId) }));
+  const live = projects.map((p) => ({ ...p, wanted: wantedDeployments(p.deployments, p.productionDeploymentId, !!p.storage?.length) }));
   for (const p of live) {
     if (p.wanted.some((d) => d.id === p.productionDeploymentId)) {
       add(productionHost(p.slug, domain), p.productionDeploymentId!, true);

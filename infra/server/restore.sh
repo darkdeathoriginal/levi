@@ -17,6 +17,7 @@ compose exec -T postgres pg_restore --list <"$file" >/dev/null || die "$file is 
 
 if [ "${2:-}" != --yes ]; then
   echo "This replaces all projects, deployments, variables and users with those in $file."
+  echo "The data in lasting folders of apps stays as it is; \"levi data import\" goes back for those."
   echo "The current state is saved first. Apps that are running keep running while this happens."
   read -rp 'Type "restore" to continue: ' answer
   [ "$answer" = restore ] || die "Nothing was changed"

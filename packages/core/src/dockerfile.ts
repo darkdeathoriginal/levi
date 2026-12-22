@@ -1,5 +1,6 @@
 import type { BuildPlan } from './detect.ts';
 import { shellQuote } from './env.ts';
+import { folderPath } from './storage.ts';
 import { APP_PORT } from './routes.ts';
 
 /** Folder that Levi adds to the checkout. The Dockerfile moves it out of the app before installing. */
@@ -20,6 +21,8 @@ export interface DockerfileOptions {
   heapMb: number;
   /** Code from a fork gets caches of its own, so it cannot leave anything behind for a production build. */
   isFork?: boolean;
+  /** Folders of the app that the server must be able to write to, also when they are not in the repository. */
+  storage?: readonly string[];
 }
 
 /**
@@ -40,6 +43,10 @@ export function renderDockerfile(plan: BuildPlan, options: DockerfileOptions): s
   const start = plan.startCommand
     ? [`PATH="$PWD/node_modules/.bin:/srv/node_modules/.bin:$PATH" bash --posix -c ${shellQuote(plan.startCommand)}`]
     : [];
+
+  const folders = (options.storage ?? []).map((folder) => folderPath(plan.rootDir, folder));
+  // Such a server may also make new folders next to its code, as it could anywhere else.
+  if (isServer) folders.unshift('/srv', ...(plan.rootDir ? [folderPath(plan.rootDir, '')] : []));
 
   const build = [
     loadEnv,
@@ -74,6 +81,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1${isServer ? ' pnpm_config_veri
 ${installTools(runtimeTools, '--mount=type=tmpfs,target=/tmp/npm ')}
 WORKDIR /srv
 COPY --from=build --chown=node:node /out/server/ /srv/
+${folders.length ? `RUN ${JSON.stringify(['install', '-d', '-o', 'node', '-g', 'node', ...folders])}` : ''}
 COPY --from=build /out/meta/start.sh /levi/start.sh
 USER node
 EXPOSE ${APP_PORT}

@@ -153,9 +153,28 @@ export function traffic(host: string, path: string) {
   };
 }
 
+/** The real "levi" command of a server, pointed at the local stack. */
+export async function levi(...args: string[]): Promise<{ code: number; output: string }> {
+  const env = { ...process.env, LEVI_OVERLAY: 'compose.dev.yml' };
+  try {
+    const { stdout, stderr } = await run('bash', ['infra/server/levi', ...args], { cwd: root, env });
+    return { code: 0, output: stdout + stderr };
+  } catch (error) {
+    const e = error as { code: number; stdout: string; stderr: string };
+    return { code: e.code, output: e.stdout + e.stderr };
+  }
+}
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+
 export async function deleteTestProjects(): Promise<void> {
   const mine = async () => (await loadEverything(db)).filter((p) => p.slug.startsWith(PREFIX));
   for (const p of await mine()) await requestProjectDeletion(db, p.id);
   await waitFor('the test projects to be deleted', async () => (await mine()).length === 0, 180_000);
+  const volumes = await docker('volume', 'ls', '--filter', 'label=levi.data=1', '--format', '{{.Name}} {{.Label "levi.project"}}');
+  for (const line of volumes.split('\n')) {
+    const [volume, slug] = line.trim().split(' ');
+    if (volume && slug?.startsWith(PREFIX)) await docker('volume', 'rm', volume);
+  }
   await docker('exec', WORKER, 'sh', '-c', `rm -rf /test-repos/${PREFIX}*`);
 }

@@ -19,6 +19,7 @@ import {
   dockerStatus,
   finished,
   get,
+  levi,
   newProject,
   pool,
   PREFIX,
@@ -38,17 +39,6 @@ const ALERTS = 'levi-test-alerts';
 const dir = mkdtempSync(path.join(tmpdir(), 'levi-'));
 const hello = async () => (await get(host, '/hello.txt')).body;
 
-/** The real "levi" command of a server, pointed at the local stack. */
-async function levi(...args: string[]): Promise<{ code: number; output: string }> {
-  const env = { ...process.env, LEVI_OVERLAY: 'compose.dev.yml' };
-  try {
-    const { stdout, stderr } = await run('bash', ['infra/server/levi', ...args], { cwd: root, env });
-    return { code: 0, output: stdout + stderr };
-  } catch (error) {
-    const e = error as { code: number; stdout: string; stderr: string };
-    return { code: e.code, output: e.stdout + e.stderr };
-  }
-}
 const dumps = () => {
   try {
     return readdirSync(backups).filter((f) => f.endsWith('.dump')).sort();

@@ -11,6 +11,7 @@ import {
   encrypt,
   githubRepo,
   normalizeRootDir,
+  parseFolders,
   parseMasterKey,
   type ProjectSettings,
   renderDockerfile,
@@ -139,6 +140,13 @@ describe('Dockerfile', () => {
     expect(runtime(next)).not.toContain('pnpm');
   });
 
+  it('lets a server write to its lasting folders', () => {
+    const render = (pkg: object, rootDir = '') =>
+      renderDockerfile(detectBuild(repo({ [rootDir ? `${rootDir}/package.json` : 'package.json']: pkg }), settings({ rootDir })), { projectId: 'p1', heapMb: 1, storage: ['data'] });
+    expect(render(next)).toContain('"node","/srv/data"]');
+    expect(render({ scripts: { start: 'node a.js' } }, 'apps/api')).toContain('"node","/srv","/srv/apps/api","/srv/apps/api/data"]');
+  });
+
   it('shares no cache between forks and the project itself', () => {
     const plan = detectBuild(repo({ 'package.json': next }), settings());
     const caches = (isFork: boolean) =>
@@ -230,6 +238,11 @@ describe('input checks', () => {
     expect(normalizeRootDir('./apps/web/')).toBe('apps/web');
     expect(normalizeRootDir('')).toBe('');
     for (const d of ['..', 'a/../..', '/etc', "a'b", 'a b', 'a\nb']) expect(() => normalizeRootDir(d), d).toThrow();
+  });
+
+  it('keeps lasting folders inside the app, apart, and away from what a build makes', () => {
+    expect(parseFolders(['./uploads/', 'data', 'data', 'data-2'])).toEqual(['data', 'data-2', 'uploads']);
+    for (const f of [[''], ['.'], ['/data'], ['../x'], ['node_modules'], ['a/.next'], ['data', 'data/ghosts']]) expect(() => parseFolders(f), String(f)).toThrow();
   });
 
   it('checks project names', () => {

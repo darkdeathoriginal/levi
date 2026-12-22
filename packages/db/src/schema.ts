@@ -31,6 +31,8 @@ export const projects = pgTable('projects', {
   buildCommand: text('build_command'),
   outputDir: text('output_dir'),
   startCommand: text('start_command'),
+  /** Folders of the live app that are kept between deployments. */
+  storage: text('storage').array().notNull().default([]),
   nodeVersion: text('node_version'),
   healthPath: text('health_path').notNull().default('/'),
   memoryMb: integer('memory_mb').notNull().default(512),

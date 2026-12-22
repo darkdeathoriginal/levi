@@ -7,7 +7,7 @@ here=$(dirname "$(readlink -f "$0")")
 
 command=${1:-help}
 case $command in
-  backup | restore | update)
+  backup | data | restore | update)
     shift
     exec "$here/$command.sh" "$@"
     ;;
@@ -27,7 +27,11 @@ case $command in
 On this server also:
   status                show Levi's services, the disk and the newest backup
   server-logs [name]    follow the logs of Levi itself: worker, web, traefik or postgres
-  backup                back up the database now
+  backup                back up the database and the data of apps now
+  data                  show the lasting folders of apps
+  data import <project> <folder> <source>
+                        replace one with a folder of this server, or with a backup of it
+  data delete <volume>  delete one that no app uses any more
   restore <file>        go back to a backup
   update                install the newest version of Levi
 HELP

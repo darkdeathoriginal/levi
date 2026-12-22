@@ -53,12 +53,13 @@ export function SettingsForm({ slug, values }: { slug: string; values: Record<st
   );
 }
 
-export function DeleteForm({ slug }: { slug: string }) {
+export function DeleteForm({ slug, keepsData }: { slug: string; keepsData: boolean }) {
   const [state, submit, busy] = useActionState<FormState, FormData>(deleteProjectAction.bind(null, slug), {});
   return (
     <form action={submit} className="panel grid gap-4 border-bad/40 p-5">
       <p className="text-sm">
         This stops the app and removes its deployments, logs and variables for good. The Git repository is not touched.
+        {keepsData && ' Its lasting folders stay on the server until someone deletes them there with "levi data".'}
       </p>
       <Field label={`Type ${slug} to confirm`}>
         <input className="input max-w-sm font-mono" name="confirm" autoComplete="off" spellCheck={false} />

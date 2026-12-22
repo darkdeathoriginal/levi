@@ -18,7 +18,7 @@ export async function DeploymentList({ rows, withProject }: Props) {
   const projects = [...new Map(rows.map((r) => [r.project.id, r.project])).values()];
   const [pulls, ...recent] = await Promise.all([openPulls(db, projects.map((p) => p.id)), ...projects.map((p) => listDeployments(db, p.id, 200))]);
   const pullOf = new Map(pulls.map((p) => [`${p.projectId} ${p.branch}`, p.number]));
-  const known = new Map(projects.map((p, i) => [p.id, { live: recent[i]!.find((d) => d.id === p.productionDeploymentId), running: new Set(wantedDeployments(recent[i]!, null).map((d) => d.id)) }]));
+  const known = new Map(projects.map((p, i) => [p.id, { live: recent[i]!.find((d) => d.id === p.productionDeploymentId), running: new Set(wantedDeployments(recent[i]!, null, p.storage.length > 0).map((d) => d.id)) }]));
 
   return (
     <ul className="panel divide-y divide-line">

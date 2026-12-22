@@ -32,6 +32,9 @@ export function BuildFields({ values }: { values: Record<string, string | null |
       <Field label="Start command" hint="For a Node server. Next.js and Vite apps need it only if they have a server of their own.">
         {input('startCommand', 'The "start" script')}
       </Field>
+      <Field label="Lasting folders" hint="Folders the live app saves files in, kept between deployments. Each deployment then interrupts the app for some seconds.">
+        {input('storage', 'data, uploads')}
+      </Field>
       <Field label="Node version" hint="20, 22 or 24.">{input('nodeVersion', '22')}</Field>
       <Field label="Health path" hint="Must answer below 500 before the app goes live.">{input('healthPath', '/')}</Field>
     </div>

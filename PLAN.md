@@ -88,6 +88,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 ### Rules that are easy to get wrong
 
 - **Production is a pointer.** `projects.production_deployment_id` decides what is live. Promote and rollback only move the pointer.
+- **Stored data has one user.** An app with lasting folders stops before its next version starts, and comes back if that fails. Only the live version gets the folders.
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
@@ -108,7 +109,7 @@ Names are cut to the 63-character DNS label limit with a short hash. Previews se
 
 ## Data model
 
-Built: `projects` (repo, branch, build settings, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
+Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
 
 For GitHub: `github_apps` (encrypted keys), `github_events` (which branch or pull request changed), `pull_requests`.
 
@@ -127,7 +128,7 @@ packages/db/         Drizzle schema, migrations, queries
 packages/core/       state machine, framework detection, Dockerfile templates, naming, crypto
 packages/github/     GitHub App auth, deployments API, PR comment
 fixtures/            next13..next16, next-export, monorepo, vite, cra, node-server, broken-build, crash-on-start
-infra/               compose.yml, compose.dev.yml, compose.prod.yml, init.ts; server/ with install, update, backup, restore, levi
+infra/               compose.yml, compose.dev.yml, compose.prod.yml, init.ts; server/ with install, update, backup, restore, data, levi
 ```
 
 `packages/core` has no Docker or database calls, so the rules above are fast to unit test.
@@ -155,13 +156,14 @@ Each phase ends with something you can use.
 
 ## Updating
 
-- **Your apps:** push, or press Redeploy. The new version runs before the old one stops.
+- **Your apps:** push, or press Redeploy. The new version runs before the old one stops, unless the app has lasting folders.
 - **Levi itself:** pull, rebuild the control containers, run migrations. Deployed apps are outside Levi's compose project, so they keep serving. Restarting Traefik is the one exception and causes a brief gap.
 
 ## Verification
 
 - **Unit:** detection, naming, state changes, "newest wins", rollback pause, encryption.
 - **Integration (real Docker):** build and run every fixture; check an SSR page, a static asset, an API route, image optimisation and a client-side route refresh.
+- **Stored data:** switch, fail, roll back and kill the worker mid-switch; the data stays and two versions never use it at once.
 - **Zero downtime:** send constant requests during a deploy and a rollback; expect no failed requests.
 - **Recovery:** kill the worker mid-build and reboot the host; the state must settle correctly.
 - **Security:** secrets absent from `docker history` and image files; an app container cannot reach Postgres; unsigned webhooks are rejected; hostile branch names do nothing.

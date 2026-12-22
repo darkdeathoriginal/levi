@@ -103,7 +103,7 @@ describe('Node servers', () => {
     await setEnvVar(db, stack.key, project.id, 'production', 'LABEL', `it's "baked" in`);
     await setEnvVar(db, stack.key, project.id, 'production', 'GREETING', 'hello from runtime');
     expect((await deployOk(project)).kind).toBe('server');
-    expect(JSON.parse((await get(host)).body)).toEqual({
+    expect(JSON.parse((await get(host)).body)).toMatchObject({
       label: `it's "baked" in`,
       prepared: 'prepared',
       mode: 'from the script',

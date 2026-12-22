@@ -79,6 +79,16 @@ describe('what runs', () => {
     expect(ids(wantedDeployments(all, null))).toEqual(['d2', 'd5']);
   });
 
+  it('is only the live version if the app keeps data, plus previews', () => {
+    const all = [
+      deployment(1, { target: 'production' }),
+      deployment(2, { target: 'production' }),
+      deployment(3, { target: 'preview', branch: 'feature' }),
+    ];
+    expect(ids(wantedDeployments(all, 'd1', true))).toEqual(['d1', 'd3']);
+    expect(ids(wantedDeployments(all, null, true))).toEqual(['d3']);
+  });
+
   it('leaves out closed branches, but never production', () => {
     const retiredAt = new Date();
     const all = [deployment(1, { retiredAt }), deployment(2, { branch: 'feature', retiredAt })];

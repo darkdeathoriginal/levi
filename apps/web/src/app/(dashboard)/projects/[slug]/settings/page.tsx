@@ -66,6 +66,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
             buildCommand: project.buildCommand,
             outputDir: project.outputDir,
             startCommand: project.startCommand,
+            storage: project.storage.join(', '),
             nodeVersion: project.nodeVersion,
             healthPath: project.healthPath,
           }}
@@ -73,7 +74,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
       </section>
       <section aria-labelledby="delete">
         <h2 id="delete" className="mb-3 text-base font-semibold">Delete project</h2>
-        <DeleteForm slug={project.slug} />
+        <DeleteForm slug={project.slug} keepsData={project.storage.length > 0} />
       </section>
     </div>
   );

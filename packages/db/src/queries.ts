@@ -13,6 +13,7 @@ import {
   isFinished,
   newDeploymentId,
   normalizeRootDir,
+  parseFolders,
   pausesAutoPromote,
   type RepoUrlOptions,
   shouldAutoPromote,
@@ -39,6 +40,7 @@ type OptionalSettings =
   | 'buildCommand'
   | 'outputDir'
   | 'startCommand'
+  | 'storage'
   | 'nodeVersion'
   | 'healthPath'
   | 'memoryMb';
@@ -60,6 +62,7 @@ export async function createProject(
     .values({
       ...input,
       rootDir: normalizeRootDir(input.rootDir ?? ''),
+      storage: parseFolders(input.storage ?? []),
       outputDir: normalizeRootDir(input.outputDir ?? '') || null,
     })
     .onConflictDoNothing({ target: projects.slug })
@@ -78,6 +81,7 @@ export async function updateProject(db: Db, projectId: string, input: ProjectSet
     .set({
       ...input,
       rootDir: normalizeRootDir(input.rootDir),
+      storage: parseFolders(input.storage),
       outputDir: normalizeRootDir(input.outputDir ?? '') || null,
     })
     .where(eq(projects.id, projectId));
@@ -445,6 +449,13 @@ async function currentProduction(db: Pick<Db, 'select'>, project: Project): Prom
  */
 export type BeforeCommit = (next: ProjectWithDeployments[]) => Promise<void>;
 
+/** Whether a deployment goes live by itself once it is ready. */
+export function goesLive(project: Project, deployment: Deployment, current: Deployment | undefined): boolean {
+  // Production without an image cannot run, so this replaces it even while automatic promotion is off.
+  const replacesLost = current?.image === null && deployment.target === 'production' && deployment.number > current.number;
+  return replacesLost || shouldAutoPromote(project, deployment, current);
+}
+
 /** Marks a healthy deployment ready and, when the rules allow, makes it production in the same step. */
 export async function markReady(
   db: Db,
@@ -455,10 +466,7 @@ export async function markReady(
     const [project] = await tx.select().from(projects).where(eq(projects.id, deployment.projectId)).for('update');
     if (!project || project.deletedAt) return undefined;
     if (!(await transition(tx, deployment.id, 'starting', 'ready'))) return undefined;
-    const current = await currentProduction(tx, project);
-    // Production without an image cannot run, so this replaces it even while automatic promotion is off.
-    const replacesLost = current?.image === null && deployment.target === 'production' && deployment.number > current.number;
-    const promoted = replacesLost || shouldAutoPromote(project, deployment, current);
+    const promoted = goesLive(project, deployment, await currentProduction(tx, project));
     if (promoted) {
       await tx.update(projects).set({ productionDeploymentId: deployment.id }).where(eq(projects.id, project.id));
     }
