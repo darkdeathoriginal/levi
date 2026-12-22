@@ -77,6 +77,7 @@ const buildSettings = (form: FormData) => ({
   installCommand: optional(form, 'installCommand'),
   buildCommand: optional(form, 'buildCommand'),
   outputDir: optional(form, 'outputDir'),
+  startCommand: optional(form, 'startCommand'),
   nodeVersion: optional(form, 'nodeVersion'),
   healthPath: text(form, 'healthPath') || '/',
 });

@@ -54,6 +54,9 @@ async function pressDeploy() {
   await page.waitForURL(/\/deployments\//);
 }
 
+/** A page has loaded before its content replaces the placeholder. */
+const contentShown = () => page.getByRole('status', { name: 'Loading' }).waitFor({ state: 'hidden' });
+
 beforeAll(async () => {
   await deleteTestProjects();
   await forgetUser();
@@ -227,6 +230,7 @@ it('fits on a phone', async () => {
 
 it('filters deployments, and keeps the filter in the address', async () => {
   await page.goto(`${projectUrl}/deployments`);
+  await contentShown();
   const rows = page.getByRole('main').getByRole('listitem');
   const all = await listDeployments(db, (await project()).id, 100);
   expect(await rows.count()).toBe(all.length);
@@ -285,6 +289,7 @@ it('has no accessibility problems that can be found by a program', async () => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     for (const path of ['', '/deployments', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
       await page.goto(stack.dashboardUrl + path);
+      await contentShown();
       await page.evaluate(axe);
       const problems = await page.evaluate(async () => {
         const result = await (window as unknown as { axe: { run(): Promise<{ violations: { id: string; nodes: { target: unknown }[] }[] }> } }).axe.run();

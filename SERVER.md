@@ -66,10 +66,20 @@ ingress:
 
 `levi.example.com` and `*.example.com` also need DNS records that point to the tunnel.
 
+## Node servers
+
+An app without Next.js, Vite or Create React App, but with a `start` script, runs as a Node server: Express, WebSockets and
+so on. Levi runs the script itself, after `prestart` if there is one, so no `npm` process stays in between.
+
+- The server must listen on `0.0.0.0`, on the port in the `PORT` variable. Levi sets it to 3000.
+- **Next.js or Vite with a server of its own:** set the start command in the project's settings, such as `node server.js`.
+  Without it, Levi serves the app the usual way and leaves that server out.
+- If `/` answers with 500 or above, set another health path.
+- The image contains the whole project with all its dependencies, so it is larger than that of a Next.js app.
+
 ## What cannot move to Levi yet
 
 - **Apps that keep files**, such as an SQLite database or uploads. Each deployment starts with an empty disk.
-- **Node servers that are not Next.js**, such as Express or WebSocket servers.
 - Apps that reach something on the server through `localhost`. Inside Levi, `localhost` is the app itself.
 
 ## The `levi` command

@@ -29,6 +29,13 @@
       "when": 1797772258252,
       "tag": "0003_server_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797940617740,
+      "tag": "0004_start_command",
+      "breakpoints": true
     }
   ]
 }

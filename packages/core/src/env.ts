@@ -12,12 +12,15 @@ export function assertEnvName(name: string): void {
   if (RESERVED.has(name)) throw new InputError(`${name} is set by Levi and cannot be changed`);
 }
 
-/** A file that `sh` can source. Single quotes keep every character literal, newlines included. */
+/** One word for `sh`, with every character literal, newlines included. */
+export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** A file that `sh` can source. */
 export function toShellExports(env: EnvVars): string {
   return Object.entries(env)
     .map(([name, value]) => {
       assertEnvName(name);
-      return `export ${name}='${value.replaceAll("'", `'\\''`)}'\n`;
+      return `export ${name}=${shellQuote(value)}\n`;
     })
     .join('');
 }

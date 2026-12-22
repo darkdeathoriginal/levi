@@ -65,6 +65,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
             installCommand: project.installCommand,
             buildCommand: project.buildCommand,
             outputDir: project.outputDir,
+            startCommand: project.startCommand,
             nodeVersion: project.nodeVersion,
             healthPath: project.healthPath,
           }}

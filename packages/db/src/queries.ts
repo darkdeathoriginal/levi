@@ -38,6 +38,7 @@ type OptionalSettings =
   | 'installCommand'
   | 'buildCommand'
   | 'outputDir'
+  | 'startCommand'
   | 'nodeVersion'
   | 'healthPath'
   | 'memoryMb';

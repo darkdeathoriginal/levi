@@ -1,0 +1,13 @@
+{
+  "name": "node-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "mkdir -p dist && printf %s \"$LABEL\" > dist/label.txt",
+    "prestart": "printf prepared > dist/prepared.txt",
+    "start": "MODE='from the script' node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

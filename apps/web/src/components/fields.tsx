@@ -29,6 +29,9 @@ export function BuildFields({ values }: { values: Record<string, string | null |
       <Field label="Install command">{input('installCommand', 'Chosen from the lockfile')}</Field>
       <Field label="Build command">{input('buildCommand', 'The "build" script')}</Field>
       <Field label="Output directory">{input('outputDir', 'Chosen from the framework')}</Field>
+      <Field label="Start command" hint="For a Node server. Next.js and Vite apps need it only if they have a server of their own.">
+        {input('startCommand', 'The "start" script')}
+      </Field>
       <Field label="Node version" hint="20, 22 or 24.">{input('nodeVersion', '22')}</Field>
       <Field label="Health path" hint="Must answer below 500 before the app goes live.">{input('healthPath', '/')}</Field>
     </div>

@@ -205,6 +205,7 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
   const { config, project, deployment, env, jobDir, sourceDir, signal, log } = input;
   const plan = detectBuild(repoFiles(sourceDir), project);
   log(`Detected ${plan.framework} with ${plan.packageManager}, Node ${plan.nodeMajor}`);
+  if (plan.startCommand) log(`It will be started with: ${plan.startCommand.replace(/^set -e\n/, '').replaceAll('\n', ' && ')}`);
 
   const support = path.join(sourceDir, SUPPORT_DIR);
   await rm(support, { recursive: true, force: true });
@@ -238,7 +239,7 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
   };
 
   // The first run does the work and reports what came out; the second packs it from the cache.
-  const filter = buildOutputFilter({ install: plan.installCommand, build: plan.buildCommand }, log);
+  const filter = buildOutputFilter({ install: plan.installCommand, build: plan.buildCommand ?? '' }, log);
   await build(['--target', 'meta', '--output', `type=local,dest=${meta}`], filter);
   const kind = await readFile(path.join(meta, 'kind'), 'utf8');
   if (kind !== 'server' && kind !== 'static') throw new Error(`Unexpected build result: ${kind}`);

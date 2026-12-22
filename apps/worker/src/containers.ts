@@ -117,7 +117,9 @@ export class Containers {
       await sleep(500);
     }
     const seconds = Math.round(this.#config.healthTimeoutMs / 1000);
-    throw new Error(`The app was not healthy within ${seconds} seconds: ${spec.healthPath} ${last}`);
+    // The usual mistake of a server that Levi did not configure itself.
+    const hint = last.includes('ECONNREFUSED') ? `. It must listen on 0.0.0.0 and on the port in the PORT variable (${APP_PORT})` : '';
+    throw new Error(`The app was not healthy within ${seconds} seconds: ${spec.healthPath} ${last}${hint}`);
   }
 
   async #run(container: Docker.Container, command: string[]) {

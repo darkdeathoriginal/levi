@@ -14,6 +14,7 @@ import {
   parseMasterKey,
   type ProjectSettings,
   renderDockerfile,
+  shellQuote,
   toShellExports,
 } from '../src/index.ts';
 
@@ -22,6 +23,7 @@ const settings = (over: Partial<ProjectSettings> = {}): ProjectSettings => ({
   installCommand: null,
   buildCommand: null,
   outputDir: null,
+  startCommand: null,
   nodeVersion: null,
   ...over,
 });
@@ -86,6 +88,25 @@ describe('detection', () => {
     expect(() => plan(undefined, '12')).toThrow('not supported');
   });
 
+  it('takes an app with only a start script for a Node server', () => {
+    const plan = (scripts: object, over: Partial<ProjectSettings> = {}, dependencies = {}) =>
+      detectBuild(repo({ 'package.json': { scripts, dependencies } }), settings(over));
+    expect(plan({ start: 'node a.js' })).toMatchObject({ framework: 'node', buildCommand: null, startCommand: 'node a.js' });
+    expect(plan({ start: 'node a.js', build: 'tsc' }).buildCommand).toBe('npm run build');
+    expect(plan({ start: 'node a.js', prestart: 'migrate' }).startCommand).toBe('set -e\nmigrate\nnode a.js');
+    expect(plan({ start: 'node a.js', prestart: 'migrate' }, { startCommand: 'node b.js' }).startCommand).toBe('node b.js');
+  });
+
+  it('leaves the start script of a known framework alone, unless a start command is set', () => {
+    const plan = (dependency: string, over: Partial<ProjectSettings> = {}) =>
+      detectBuild(repo({ 'package.json': { scripts: { start: 'node a.js' }, dependencies: { [dependency]: '1' } } }), settings(over));
+    for (const [dependency, framework] of [['next', 'next'], ['vite', 'vite'], ['react-scripts', 'cra']] as const) {
+      expect(plan(dependency)).toMatchObject({ framework, startCommand: null });
+      expect(plan(dependency, { startCommand: 'node b.js' })).toMatchObject({ framework: 'node', startCommand: 'node b.js' });
+    }
+    expect(plan('express', { outputDir: 'site', buildCommand: 'make' }).framework).toBe('static');
+  });
+
   it('explains what is missing', () => {
     expect(() => detectBuild(repo({}), settings())).toThrow('No package.json');
     expect(() => detectBuild(repo({ 'package.json': '{' }), settings())).toThrow('not valid JSON');
@@ -98,6 +119,24 @@ describe('Dockerfile', () => {
     const plan = detectBuild(repo({ 'package.json': next }), settings({ buildCommand: 'echo "a"\nUSER root\nRUN evil' }));
     const file = renderDockerfile(plan, { projectId: 'p1', heapMb: 1024 });
     expect(file.split('\n').filter((l) => /^(USER root|RUN evil)/.test(l))).toEqual([]);
+  });
+
+  it('hands a start command over exactly', () => {
+    const command = `echo "it's" '$HOME'\nUSER root`;
+    const file = renderDockerfile(detectBuild(repo({ 'package.json': {} }), settings({ startCommand: command })), { projectId: 'p1', heapMb: 1 });
+    expect(file).not.toMatch(/^USER root/m);
+    const assemble = file.split('\n').find((line) => line.includes('assemble.sh'))!;
+    const start = (JSON.parse(assemble.slice(assemble.indexOf('['))) as string[]).at(-1)!;
+    expect(start.endsWith(` bash --posix -c ${shellQuote(command)}`)).toBe(true);
+    expect(execFileSync('sh', ['-s'], { input: `printf %s ${shellQuote(command)}`, encoding: 'utf8' })).toBe(command);
+  });
+
+  it('adds the package manager to the image of a Node server only', () => {
+    const lock = { 'pnpm-lock.yaml': "lockfileVersion: '9.0'" };
+    const runtime = (pkg: object) =>
+      renderDockerfile(detectBuild(repo({ 'package.json': pkg, ...lock }), settings()), { projectId: 'p1', heapMb: 1 }).split('AS server')[1];
+    expect(runtime({ scripts: { start: 'pnpm serve' } })).toContain('"pnpm@9"');
+    expect(runtime(next)).not.toContain('pnpm');
   });
 
   it('shares no cache between forks and the project itself', () => {

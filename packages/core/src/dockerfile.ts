@@ -1,4 +1,5 @@
 import type { BuildPlan } from './detect.ts';
+import { shellQuote } from './env.ts';
 import { APP_PORT } from './routes.ts';
 
 /** Folder that Levi adds to the checkout. The Dockerfile moves it out of the app before installing. */
@@ -8,6 +9,9 @@ export type RuntimeKind = 'server' | 'static';
 
 const run = (command: string, mounts: string[]) =>
   ['RUN', ...mounts.map((m) => `--mount=${m}`), JSON.stringify(['sh', '-c', command])].join(' ');
+
+const installTools = (tools: string[], mount = '') =>
+  tools.length ? `RUN ${mount}${JSON.stringify(['npm', 'install', '--global', '--force', '--cache', '/tmp/npm', ...tools])}` : '';
 
 const inApp = (dir: string) => (dir ? `/app/${dir}` : '/app');
 
@@ -28,9 +32,14 @@ export function renderDockerfile(plan: BuildPlan, options: DockerfileOptions): s
   const downloads = `type=cache,id=levi-${scope}${plan.packageManager}-${plan.nodeMajor},target=/levi-cache`;
   const nextCache = `type=cache,id=levi-${scope}next-${options.projectId},target=${inApp(plan.rootDir)}/${plan.outputDir}/cache,sharing=locked`;
   const loadEnv = 'set -e\n. /run/secrets/env';
-  const tools = plan.tools.length
-    ? `RUN ${JSON.stringify(['npm', 'install', '--global', '--force', '--cache', '/tmp/npm', ...plan.tools])}`
-    : '';
+  // A start script may call these; npm and yarn are part of the Node image. pnpm must not install again at start.
+  const isServer = plan.framework === 'node';
+  const runtimeTools = isServer && ['pnpm', 'bun'].includes(plan.packageManager) ? plan.tools : [];
+  // The PATH is like npm's, so that a script can name the commands of its dependencies. Bash, because it turns
+  // into the last command, which then gets the signal to stop. Debian's sh would stay in between and swallow it.
+  const start = plan.startCommand
+    ? [`PATH="$PWD/node_modules/.bin:/srv/node_modules/.bin:$PATH" bash --posix -c ${shellQuote(plan.startCommand)}`]
+    : [];
 
   const build = [
     loadEnv,
@@ -45,7 +54,7 @@ export function renderDockerfile(plan: BuildPlan, options: DockerfileOptions): s
   return `FROM node:${plan.nodeMajor}-bookworm AS build
 ENV CI=true NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false npm_config_fetch_timeout=600000 pnpm_config_fetch_timeout=600000
 ENV npm_config_cache=/levi-cache/npm npm_config_store_dir=/levi-cache/pnpm pnpm_config_store_dir=/levi-cache/pnpm YARN_CACHE_FOLDER=/levi-cache/yarn BUN_INSTALL_CACHE_DIR=/levi-cache/bun
-${tools}
+${installTools(plan.tools)}
 WORKDIR /app
 COPY . .
 RUN ["mv", "/app/${SUPPORT_DIR}", "/levi"]
@@ -54,14 +63,15 @@ ARG LEVI_ENV_HASH
 ${run(`${loadEnv}\nunset NODE_ENV\n${plan.installCommand}`, [secret, downloads])}
 WORKDIR ${inApp(plan.rootDir)}
 ARG LEVI_DEPLOYMENT_ID
-${run(build, plan.framework === 'next' ? [secret, nextCache] : [secret])}
-RUN --mount=${downloads} ${JSON.stringify(['sh', '/levi/assemble.sh', plan.framework, plan.rootDir, plan.outputDir])}
+${plan.buildCommand ? run(build, plan.framework === 'next' ? [secret, nextCache] : [secret]) : ''}
+RUN --mount=${downloads} ${JSON.stringify(['sh', '/levi/assemble.sh', plan.framework, plan.rootDir, plan.outputDir, ...start])}
 
 FROM scratch AS meta
 COPY --from=build /out/meta/ /
 
 FROM node:${plan.nodeMajor}-bookworm-slim AS server
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1${isServer ? ' pnpm_config_verify_deps_before_run=false' : ''}
+${installTools(runtimeTools, '--mount=type=tmpfs,target=/tmp/npm ')}
 WORKDIR /srv
 COPY --from=build --chown=node:node /out/server/ /srv/
 COPY --from=build /out/meta/start.sh /levi/start.sh
@@ -103,7 +113,11 @@ start() {
   printf server > /out/meta/kind
 }
 
-if [ "$framework" != next ]; then
+if [ "$framework" = node ]; then
+  # Everything is kept: only the app knows what its server needs.
+  cp -a /app/. /out/server/
+  start "/srv\${root:+/$root}" "$4"
+elif [ "$framework" != next ]; then
   static "$output" spa
 elif [ -d "$output/standalone" ]; then
   cp -a "$output/standalone/." /out/server/

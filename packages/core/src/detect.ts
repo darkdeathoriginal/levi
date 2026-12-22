@@ -1,12 +1,14 @@
 import semver from 'semver';
 
-export type Framework = 'next' | 'vite' | 'cra' | 'static';
+export type Framework = 'next' | 'vite' | 'cra' | 'static' | 'node';
 
 export interface ProjectSettings {
   rootDir: string;
   installCommand: string | null;
   buildCommand: string | null;
   outputDir: string | null;
+  /** Makes the app a Node server, whatever framework it uses. */
+  startCommand: string | null;
   nodeVersion: string | null;
 }
 
@@ -26,8 +28,11 @@ export interface BuildPlan {
   /** Global packages to add to the build image first. */
   tools: string[];
   installCommand: string;
-  buildCommand: string;
+  /** Only a Node server can do without one. */
+  buildCommand: string | null;
   outputDir: string;
+  /** Shell commands that run a Node server; null for everything else. */
+  startCommand: string | null;
 }
 
 interface PackageJson {
@@ -134,6 +139,12 @@ function installFor(pm: ReturnType<typeof pickPackageManager>): { tools: string[
   }
 }
 
+/** What `npm start` would run. Without npm in between, the server itself gets the signal to stop. */
+function startFor(settings: ProjectSettings, scripts: Record<string, string> = {}): string {
+  if (settings.startCommand) return settings.startCommand;
+  return scripts.prestart ? `set -e\n${scripts.prestart}\n${scripts.start}` : scripts.start!;
+}
+
 export function detectBuild(files: RepoFiles, settings: ProjectSettings): BuildPlan {
   const { rootDir } = settings;
   const pkg = readPackageJson(files, rootDir);
@@ -141,22 +152,25 @@ export function detectBuild(files: RepoFiles, settings: ProjectSettings): BuildP
 
   const deps = { ...pkg.devDependencies, ...pkg.dependencies };
   let framework: Framework;
-  if (deps.next) framework = 'next';
+  if (settings.startCommand) framework = 'node';
+  else if (deps.next) framework = 'next';
   else if (deps['react-scripts']) framework = 'cra';
   else if (deps.vite) framework = 'vite';
   else if (settings.outputDir) framework = 'static';
+  else if (pkg.scripts?.start) framework = 'node';
   else {
     throw new Error(
-      'No supported framework found (Next.js, Vite or Create React App). For another static site, set an output directory',
+      'No supported framework found (Next.js, Vite or Create React App), and no "start" script for a Node server. ' +
+        'For another static site, set an output directory',
     );
   }
 
   const pm = pickPackageManager(files, rootDir, pkg);
   const install = installFor(pm);
-  const fallbackBuild = { next: 'npx next build', vite: 'npx vite build', cra: 'npx react-scripts build', static: undefined };
+  const fallbackBuild = { next: 'npx next build', vite: 'npx vite build', cra: 'npx react-scripts build', static: null, node: null };
   const buildCommand =
     settings.buildCommand ?? (pkg.scripts?.build ? `${pm.manager} run build` : fallbackBuild[framework]);
-  if (!buildCommand) throw new Error('package.json has no "build" script; set a build command');
+  if (!buildCommand && framework !== 'node') throw new Error('package.json has no "build" script; set a build command');
 
   return {
     framework,
@@ -167,6 +181,7 @@ export function detectBuild(files: RepoFiles, settings: ProjectSettings): BuildP
     tools: install.tools,
     installCommand: settings.installCommand ?? install.command,
     buildCommand,
-    outputDir: settings.outputDir ?? { next: '.next', vite: 'dist', cra: 'build', static: '' }[framework],
+    outputDir: settings.outputDir ?? { next: '.next', vite: 'dist', cra: 'build', static: '', node: '' }[framework],
+    startCommand: framework === 'node' ? startFor(settings, pkg.scripts) : null,
   };
 }

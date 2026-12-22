@@ -30,6 +30,7 @@ export const projects = pgTable('projects', {
   installCommand: text('install_command'),
   buildCommand: text('build_command'),
   outputDir: text('output_dir'),
+  startCommand: text('start_command'),
   nodeVersion: text('node_version'),
   healthPath: text('health_path').notNull().default('/'),
   memoryMb: integer('memory_mb').notNull().default(512),

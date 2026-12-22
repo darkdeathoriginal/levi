@@ -62,7 +62,7 @@ Two Docker networks: `control` (Postgres, web, worker, logs, metrics) and `apps`
 
 1. **Trigger.** Webhook signature is checked and the delivery ID recorded, so repeats are ignored. An event only says what changed; Levi then reads the current state from GitHub, so late or reordered events do no harm. It also fetches events GitHub could not deliver, which covers downtime and computers GitHub cannot reach. A row is created as `queued`. A newer commit on the same branch cancels older queued ones.
 2. **Checkout.** The exact commit is fetched with a short-lived GitHub App token.
-3. **Detect.** Lockfile picks npm, pnpm, yarn or bun. `package.json` and config pick the framework. Project settings can override root directory, install, build, output and Node version.
+3. **Detect.** Lockfile picks npm, pnpm, yarn or bun. `package.json` and config pick the framework. Project settings can override root directory, install, build, output, start command and Node version.
 4. **Build.** A generated Dockerfile, with cache mounts for the package store and `.next/cache`. Env vars arrive as a BuildKit secret, so they are not stored in image layers.
 5. **Start.** New container next to the old one: non-root, all capabilities dropped, memory/CPU/process limits, no published ports.
 6. **Health check.** Wait for an HTTP response. On failure, the old version keeps serving and the deployment is marked `failed`.
@@ -81,6 +81,7 @@ Production and the newest deployment of each branch keep running. Older ones sto
 | Next.js (default) | `standalone` server, plus `public` and `.next/static` |
 | Next.js with `output: 'export'` | Static server; `.html` clean URLs and `404.html` |
 | Vite / Create React App | Static server with fallback to `index.html` |
+| Only a `start` script, or a start command in the settings | The whole project; runs that command without npm |
 
 Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don't edit their config. This is in the published source of every version I checked (Next 13.5, 14.2, 15.5, 16.2, 16.4, 16.5), and a project's own `output` setting still wins. It is a private flag, so a fixture app per major version guards it in CI, with `next start` as the fallback.
 
@@ -125,7 +126,7 @@ packages/auth/       sign-in, shared by web and cli
 packages/db/         Drizzle schema, migrations, queries
 packages/core/       state machine, framework detection, Dockerfile templates, naming, crypto
 packages/github/     GitHub App auth, deployments API, PR comment
-fixtures/            next13..next16, next-export, monorepo, vite, cra, broken-build, crash-on-start
+fixtures/            next13..next16, next-export, monorepo, vite, cra, node-server, broken-build, crash-on-start
 infra/               compose.yml, compose.dev.yml, compose.prod.yml, init.ts; server/ with install, update, backup, restore, levi
 ```
 

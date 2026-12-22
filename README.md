@@ -2,7 +2,7 @@
 
 Named after Levi Ackerman from Attack on Titan: fast, precise, and he leaves everything clean.
 
-A deployment platform for React and Next.js apps that runs on your own server. Give it a Git repository and it
+A deployment platform for React, Next.js and Node apps that runs on your own server. Give it a Git repository and it
 builds the app, checks that it answers, and puts it at a URL. If a build or a start fails, the old version stays live.
 
 It deploys from GitHub, gives every pull request a preview, and shows each app's logs and metrics. To run it on a server,

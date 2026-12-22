@@ -1,5 +1,6 @@
 import { branchHost, containerName, deploymentHost, productionHost } from '@levi/core';
 import { createDeployment, findDeployment, findProject, requestPromotion, setAutoPromote, setEnvVar } from '@levi/db';
+import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -90,6 +91,64 @@ describe.concurrent('every kind of app', () => {
     expect(script.headers['cache-control']).toContain('immutable');
     expect((await get(live(name), `/${assets}/missing.js`)).status).toBe(404);
     expect((await get(live(name), '/hello.txt')).body).toBe('a static file\n');
+  });
+});
+
+describe('Node servers', () => {
+  const host = live('node-server');
+
+  it('run their start script, and get the signal to stop', async () => {
+    await push(`${PREFIX}node-server`, 'node-server');
+    const project = await newProject('node-server');
+    await setEnvVar(db, stack.key, project.id, 'production', 'LABEL', `it's "baked" in`);
+    await setEnvVar(db, stack.key, project.id, 'production', 'GREETING', 'hello from runtime');
+    expect((await deployOk(project)).kind).toBe('server');
+    expect(JSON.parse((await get(host)).body)).toEqual({
+      label: `it's "baked" in`,
+      prepared: 'prepared',
+      mode: 'from the script',
+      greeting: 'hello from runtime',
+      getsSignals: true,
+    });
+  });
+
+  it('can use WebSockets', async () => {
+    // By hand, because the built-in client cannot be told which host to ask for.
+    const headers = {
+      host,
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      'sec-websocket-version': '13',
+      'sec-websocket-key': Buffer.alloc(16).toString('base64'),
+    };
+    const message = await new Promise<string>((resolve, reject) => {
+      const request = http.get({ host: '127.0.0.1', port: stack.port, headers, agent: false });
+      request.on('error', reject);
+      request.on('response', (response) => reject(new Error(`No upgrade, but status ${response.statusCode}`)));
+      request.on('upgrade', (_, socket, head) => {
+        let received = head;
+        const check = () => {
+          // Two bytes of frame header, then the text.
+          if (received.length < 2 || received.length < 2 + received[1]!) return;
+          socket.destroy();
+          resolve(received.subarray(2).toString('utf8'));
+        };
+        socket.on('data', (data: Buffer) => {
+          received = Buffer.concat([received, data]);
+          check();
+        });
+        check();
+      });
+    });
+    expect(message).toBe('hello over a socket');
+  });
+
+  it('say what is wrong when they listen somewhere else', async () => {
+    await push(`${PREFIX}wrong-port`, 'node-server');
+    const project = await newProject('wrong-port', { startCommand: 'npm run prestart && PORT=4000 node server.js' });
+    const failed = await deploy(project);
+    expect(failed.state).toBe('failed');
+    expect(failed.error).toContain('on the port in the PORT variable (3000)');
   });
 });
 
