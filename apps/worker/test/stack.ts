@@ -14,6 +14,7 @@ import {
   requestProjectDeletion,
 } from '@levi/db';
 import { execFile } from 'node:child_process';
+import dns from 'node:dns';
 import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,12 @@ import { promisify } from 'node:util';
 import { localStack } from '@levi/cli';
 
 const run = promisify(execFile);
+
+// Browsers find *.localhost by themselves. For other programs it depends on the system, and even on its DNS server.
+const { lookup } = dns.promises;
+dns.promises.lookup = ((name: string, options?: dns.LookupOptions) =>
+  lookup(name.endsWith('.localhost') ? '127.0.0.1' : name, options ?? {})) as typeof lookup;
+
 export const WORKER = 'levi-worker-1';
 /** Every project of these tests starts with this, so clean-up never touches another project. */
 export const PREFIX = 'e2e-';

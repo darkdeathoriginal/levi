@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { type CustomDomain, slugOfHost } from './domains.ts';
 import { branchHost, containerName, deploymentHost, productionHost } from './naming.ts';
 import { wantedDeployments, type DeploymentRef } from './rules.ts';
 
@@ -9,6 +10,7 @@ export interface RoutedProject {
   productionBranch: string;
   productionDeploymentId: string | null;
   storage?: readonly string[];
+  domains?: readonly CustomDomain[];
   deployments: readonly DeploymentRef[];
 }
 
@@ -20,18 +22,16 @@ export interface RouteFile {
   content: string;
 }
 
-/** Every public hostname and the deployment behind it. Production names win if two ever collide. */
+/** Every public hostname and the deployment behind it. If two ever collide, a project's own name wins, then a domain. */
 export function hostnames(projects: readonly RoutedProject[], domain: string) {
   const hosts = new Map<string, { deploymentId: string; production: boolean }>();
   const add = (host: string, deploymentId: string, production: boolean) => {
     if (!hosts.has(host)) hosts.set(host, { deploymentId, production });
   };
   const live = projects.map((p) => ({ ...p, wanted: wantedDeployments(p.deployments, p.productionDeploymentId, !!p.storage?.length) }));
-  for (const p of live) {
-    if (p.wanted.some((d) => d.id === p.productionDeploymentId)) {
-      add(productionHost(p.slug, domain), p.productionDeploymentId!, true);
-    }
-  }
+  const running = live.filter((p) => p.wanted.some((d) => d.id === p.productionDeploymentId));
+  for (const p of running) add(productionHost(p.slug, domain), p.productionDeploymentId!, true);
+  for (const p of running) for (const { host } of p.domains ?? []) add(host, p.productionDeploymentId!, true);
   for (const p of live) {
     const newest = new Map<string, DeploymentRef>();
     for (const d of p.wanted) {
@@ -51,7 +51,15 @@ export interface RouteOptions {
   entryPoint: string;
   /** A secret name that Traefik's own counters are served at, for the worker only. */
   metricsHost: string;
+  /** What this Levi answers at DOMAIN_CHECK_PATH, so that a domain which leads to another server is noticed. */
+  domainToken: string;
 }
+
+export const DOMAIN_CHECK_PATH = '/.well-known/levi-domain';
+export const DOMAIN_CHECK_HEADER = 'X-Levi-Domain';
+
+/** Different names never get the same key: a label cannot start or end with a dash. */
+const routerKey = (host: string) => host.replaceAll('-', '--').replaceAll('.', '-');
 
 /** Only reachable inside Docker's networks. It tells the worker which routes are in use. */
 const PROBE_ENTRY_POINT = 'probe';
@@ -59,7 +67,7 @@ const PROBE_ENTRY_POINT = 'probe';
 /** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
 export function renderRoutes(
   projects: readonly RoutedProject[],
-  { domain, dashboard, entryPoint, metricsHost }: RouteOptions,
+  { domain, dashboard, entryPoint, metricsHost, domainToken }: RouteOptions,
 ): RouteFile {
   const routers: Record<string, unknown> = {
     // A high priority, so no app can ever take the dashboard's address.
@@ -74,13 +82,31 @@ export function renderRoutes(
   const services: Record<string, unknown> = {
     'levi-dashboard': { loadBalancer: { servers: [{ url: dashboard.url }] } },
   };
+  const domains = new Map(projects.flatMap((p) => p.domains ?? []).map((d) => [d.host, d]));
+  /** The wildcard certificate does not cover a domain elsewhere, so it gets its own once it leads here. */
+  const certificate = (host: string) => {
+    const custom = domains.get(host);
+    if (!custom || entryPoint !== 'websecure' || slugOfHost(host, domain)) return {};
+    return { tls: custom.connectedAt ? { certResolver: 'domains' } : {} };
+  };
+  for (const host of [...domains.keys()].sort()) {
+    routers[`check-${routerKey(host)}`] = {
+      rule: `Host(\`${host}\`) && Path(\`${DOMAIN_CHECK_PATH}\`)`,
+      entryPoints: [entryPoint],
+      service: 'noop@internal',
+      middlewares: ['domain-check'],
+      priority: 9_000,
+      ...certificate(host),
+    };
+  }
   for (const [host, { deploymentId, production }] of [...hostnames(projects, domain)].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const service = `app-${deploymentId}`;
-    routers[`host-${host.replaceAll('.', '-')}`] = {
+    routers[`host-${routerKey(host)}`] = {
       rule: `Host(\`${host}\`)`,
       entryPoints: [entryPoint],
       service,
       ...(production ? {} : { middlewares: ['noindex'] }),
+      ...certificate(host),
     };
     services[service] = {
       loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }] },
@@ -92,7 +118,10 @@ export function renderRoutes(
   const http = {
     routers,
     services,
-    middlewares: { noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } } },
+    middlewares: {
+      noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } },
+      'domain-check': { headers: { customResponseHeaders: { [DOMAIN_CHECK_HEADER]: domainToken } } },
+    },
   };
   return { revision, probeHost, content: `${JSON.stringify({ http }, null, 2)}\n` };
 }

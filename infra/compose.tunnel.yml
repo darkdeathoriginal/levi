@@ -20,6 +20,8 @@ services:
 
   web:
     logging: *logging
+    environment:
+      LEVI_TUNNEL_PORT: ${LEVI_TUNNEL_PORT:-8880}
 
   logs:
     logging: *logging

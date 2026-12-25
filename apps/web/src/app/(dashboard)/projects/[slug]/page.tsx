@@ -1,5 +1,5 @@
-import { isMoving, productionHost } from '@levi/core';
-import { findDeployment, rollbackTarget, searchDeployments } from '@levi/db';
+import { isMoving, liveHost, productionHost } from '@levi/core';
+import { findDeployment, listDomains, rollbackTarget, searchDeployments } from '@levi/db';
 import { ExternalLink, GitBranch } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -22,13 +22,15 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
   const project = await loadProject((await params).slug);
   const { slug } = project;
   const { db, domain, appUrl } = server();
-  const [recent, waiting, live] = await Promise.all([
+  const [recent, waiting, live, domains] = await Promise.all([
     searchDeployments(db, { projectId: project.id }, RECENT),
     searchDeployments(db, { projectId: project.id, states: ['waiting'] }, 20),
     project.productionDeploymentId ? findDeployment(db, project.productionDeploymentId) : undefined,
+    listDomains(db, [project.id]),
   ]);
   const previous = live && (await rollbackTarget(db, live));
-  const host = productionHost(slug, domain);
+  const host = liveHost(slug, domain, domains);
+  const others = [...domains.filter((d) => d.connectedAt).map((d) => d.host), productionHost(slug, domain)].filter((h) => h !== host);
   const commit = live && commitUrl(project.repoUrl, live.commitSha);
 
   return (
@@ -115,6 +117,13 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
                     {host}
                   </a>
                 </dd>
+                {others.map((other) => (
+                  <dd key={other} className="truncate">
+                    <a href={appUrl(other)} target="_blank" rel="noreferrer" className="text-muted hover:text-ink hover:underline">
+                      {other}
+                    </a>
+                  </dd>
+                ))}
               </div>
               <div>
                 <dt className="text-muted">State</dt>

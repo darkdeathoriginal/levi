@@ -1,9 +1,9 @@
 import { createAuth } from '@levi/auth';
 import { containerName, productionHost } from '@levi/core';
-import { allowEmail, findDeployment, listAlerts, listDeployments, revokeEmail, setAutoPromote, users } from '@levi/db';
+import { addDomain, allowEmail, findDeployment, listAlerts, listDeployments, listDomains, revokeEmail, setAutoPromote, users } from '@levi/db';
 import { eq } from 'drizzle-orm';
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -121,7 +121,12 @@ it('serves the dashboard and every app with a trusted wildcard certificate', asy
   copyFileSync(`${here}dns-hook.sh`, path.join(dir, 'dns-hook.sh'));
   const id = await docker('create', 'ghcr.io/letsencrypt/pebble:latest');
   await docker('cp', `${id}:/test/certs/pebble.minica.pem`, path.join(dir, 'pebble-ca.pem'));
+  await docker('cp', `${id}:/test/config/pebble-config.json`, path.join(dir, 'pebble.json'));
   await docker('rm', id);
+  // Proof over HTTP is looked for at the port that Traefik really uses.
+  const config = JSON.parse(readFileSync(path.join(dir, 'pebble.json'), 'utf8'));
+  config.pebble.httpPort = 80;
+  writeFileSync(path.join(dir, 'pebble.json'), JSON.stringify(config));
   writeFileSync(path.join(dir, 'dns.env'), '');
   const posix = dir.replaceAll('\\', '/');
   await up(['infra/compose.prod.yml', 'apps/worker/test/https/compose.yml'], {
@@ -159,6 +164,21 @@ it('serves the dashboard and every app with a trusted wildcard certificate', asy
   const login = await waitFor('the dashboard', () => secure('levi.example.test', '/login').catch(() => undefined), 60_000);
   expect(login.status).toBe(200);
   expect((await secure('nothing-here.apps.example.test')).status).toBe(404);
+
+  // A domain that is not under the wildcard: no certificate until its name leads here, then one of its own.
+  const own = 'shop.custom.test';
+  await addDomain(db, project.id, own, { appsDomain: 'apps.example.test', dashboardUrl: 'https://levi.example.test' });
+  const domain = async () => (await listDomains(db, [project.id]))[0]!;
+  await waitFor('the check to fail', async () => (await domain()).problem?.includes('no DNS record'));
+  await expect(secure(own)).rejects.toThrow();
+  const address = await docker('inspect', '--format', '{{.NetworkSettings.Networks.levi_control.IPAddress}}', 'levi-traefik-1');
+  const record = JSON.stringify({ host: `${own}.`, addresses: [address] });
+  await docker('exec', 'levi-traefik-1', 'wget', '-qO-', '--post-data', record, 'http://challtestsrv:8055/add-a');
+  await docker('exec', '--user', 'root', 'levi-worker-1', 'sh', '-c', `echo '${address} ${own}' >> /etc/hosts`);
+  const direct = await waitFor('its certificate', () => secure(own, '/hello.txt').catch(() => undefined), 150_000);
+  expect([direct.status, direct.body, direct.names]).toEqual([200, 'a static file\n', `DNS:${own}`]);
+  // The worker does not trust the test authority, so to it the certificate is still missing.
+  expect(await domain()).toMatchObject({ connectedAt: expect.any(Date), problem: expect.stringContaining('getting a certificate') });
 
   const plain = await run('curl', ['-s', '-o', '-', '-D', '-', '-H', `Host: ${app}`, 'http://127.0.0.1:18080/x?y=1']);
   expect(plain.stdout).toMatch(/^HTTP\/1.1 30[18]/);

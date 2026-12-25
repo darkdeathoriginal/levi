@@ -1,15 +1,18 @@
-import { listEnvVars } from '@levi/db';
+import { listDomains, listEnvVars } from '@levi/db';
 import { ActionButton } from '../../../../../components/action-button.tsx';
+import { AutoRefresh } from '../../../../../components/auto-refresh.tsx';
 import { PageHeader } from '../../../../../components/page-header.tsx';
 import { timeAgo } from '../../../../../lib/format.ts';
 import { loadProject } from '../../../../../lib/load.ts';
 import { server } from '../../../../../lib/server.ts';
 import { deleteEnvAction } from '../../../../actions.ts';
+import { Domains } from './domains.tsx';
 import { DeleteForm, EnvForm, SettingsForm } from './forms.tsx';
 
 export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const project = await loadProject((await params).slug);
-  const variables = await listEnvVars(server().db, project.id);
+  const { db } = server();
+  const [variables, domains] = await Promise.all([listEnvVars(db, project.id), listDomains(db, [project.id])]);
   const groups = [
     { target: 'production', title: 'Production', note: `Used by deployments of ${project.productionBranch}.` },
     { target: 'preview', title: 'Preview', note: 'Used by deployments of every other branch.' },
@@ -19,6 +22,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
       <div className="-mb-8">
         <PageHeader title="Settings" />
       </div>
+      <AutoRefresh active={domains.some((d) => !d.connectedAt || d.problem)} every={4_000} />
+      <Domains project={project} domains={domains} />
       <section aria-labelledby="env">
         <h2 id="env" className="text-base font-semibold">Environment variables</h2>
         <p className="mt-1 mb-3 text-sm text-muted">

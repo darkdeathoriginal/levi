@@ -1,5 +1,5 @@
-import { isMoving, productionHost } from '@levi/core';
-import { listProjects } from '@levi/db';
+import { isMoving, liveHost } from '@levi/core';
+import { listDomains, listProjects } from '@levi/db';
 import Link from 'next/link';
 import { AutoRefresh } from '../../components/auto-refresh.tsx';
 import { StateBadge } from '../../components/state-badge.tsx';
@@ -12,6 +12,8 @@ export default async function ProjectsPage() {
   await requireUser();
   const { db, domain, appUrl } = server();
   const projects = await listProjects(db);
+  const domains = await listDomains(db, projects.map((p) => p.project.id));
+  const hostOf = (p: (typeof projects)[number]['project']) => liveHost(p.slug, domain, domains.filter((d) => d.projectId === p.id));
   return (
     <>
       <AutoRefresh active={projects.some((p) => p.latest && isMoving(p.latest.state))} />
@@ -36,8 +38,8 @@ export default async function ProjectsPage() {
                 <p className="truncate text-sm text-muted">{repoName(project.repoUrl)}</p>
               </div>
               {project.productionDeploymentId ? (
-                <a href={appUrl(productionHost(project.slug, domain))} target="_blank" rel="noreferrer" className="relative text-muted hover:text-ink hover:underline">
-                  {productionHost(project.slug, domain)}
+                <a href={appUrl(hostOf(project))} target="_blank" rel="noreferrer" className="relative text-muted hover:text-ink hover:underline">
+                  {hostOf(project)}
                 </a>
               ) : (
                 <span className="text-sm text-muted">Not live yet</span>

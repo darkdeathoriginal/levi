@@ -1,5 +1,5 @@
 import { branchHost, deploymentHost, isMoving, productionHost, wantedDeployments } from '@levi/core';
-import { findDeployment, listDeployments } from '@levi/db';
+import { findDeployment, listDeployments, listDomains } from '@levi/db';
 import { ExternalLink, GitBranch } from 'lucide-react';
 import Link from 'next/link';
 import { AutoRefresh } from '../../../../../../components/auto-refresh.tsx';
@@ -22,7 +22,7 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
   const recent = await listDeployments(db, project.id, 200);
   const newest = wantedDeployments(recent, null, project.storage.length > 0).some((d) => d.id === id);
   const hosts = [
-    ...(isLive ? [productionHost(slug, domain)] : []),
+    ...(isLive ? [...(await listDomains(db, [project.id])).filter((d) => d.connectedAt).map((d) => d.host), productionHost(slug, domain)] : []),
     ...(newest ? [branchHost(slug, deployment.branch, domain)] : []),
     ...(isLive || newest ? [deploymentHost(slug, id, domain)] : []),
   ];

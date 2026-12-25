@@ -1,10 +1,11 @@
-import { branchHost, githubRepo, productionHost, publicUrl } from '@levi/core';
+import { branchHost, githubRepo, publicUrl } from '@levi/core';
 import {
   activeProjects,
   type Db,
   deployCommit,
   type Deployment,
   deploymentsToReport,
+  findLiveHost,
   finishEvent,
   type GithubEvent,
   hasOtherOpenPull,
@@ -198,7 +199,7 @@ export class GithubSync {
         await client.setDeploymentState(project.githubInstallationId, repo, id, {
           state,
           logUrl: this.#detailsUrl(project, deployment),
-          url: state === 'success' ? this.#appUrl(project, deployment) : undefined,
+          url: state === 'success' ? await this.#appUrl(project, deployment) : undefined,
           description: deployment.error?.split('\n')[0] ?? '',
         });
         await saveReport(this.#db, deployment.id, { githubState: state });
@@ -244,9 +245,9 @@ export class GithubSync {
     return `${this.#config.dashboardUrl}/projects/${project.slug}/deployments/${deployment.id}`;
   }
 
-  #appUrl(project: Project, deployment: Deployment): string {
+  async #appUrl(project: Project, deployment: Deployment): Promise<string> {
     const { domain, dashboardUrl } = this.#config;
     const isLive = project.productionDeploymentId === deployment.id;
-    return publicUrl(dashboardUrl, isLive ? productionHost(project.slug, domain) : branchHost(project.slug, deployment.branch, domain));
+    return publicUrl(dashboardUrl, isLive ? await findLiveHost(this.#db, project, domain) : branchHost(project.slug, deployment.branch, domain));
   }
 }

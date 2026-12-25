@@ -1,6 +1,6 @@
 // Local command line. It only talks to the database; the worker does the work.
 import { createAuth } from '@levi/auth';
-import { branchHost, deploymentHost, isFinished, productionHost } from '@levi/core';
+import { branchHost, deploymentHost, isFinished, liveHost } from '@levi/core';
 import {
   allowEmail,
   connect,
@@ -8,6 +8,7 @@ import {
   createProject,
   type Db,
   findDeployment,
+  findLiveHost,
   findProject,
   listAllowedEmails,
   loadEverything,
@@ -64,25 +65,24 @@ async function main(db: Db, stack: ReturnType<typeof currentStack>): Promise<voi
       if (target && repoUrl && repoUrl !== target.repoUrl) throw new Error(`"${values.name}" already uses ${target.repoUrl}`);
       if (!target) {
         if (!repoUrl) throw new Error(`There is no project "${values.name}" yet; give its repository URL`);
-        target = await createProject(db, {
-          slug: values.name,
-          repoUrl,
-          rootDir: values.root,
-          productionBranch: values.branch,
-        });
+        target = await createProject(
+          db,
+          { slug: values.name, repoUrl, rootDir: values.root, productionBranch: values.branch },
+          { appsDomain: stack.domain },
+        );
       }
       const { id } = await createDeployment(db, stack.key, target, { branch: values.branch });
       const result = await follow(db, id);
       if (result.state !== 'ready') throw new Error(`Deployment ${id} ${result.state}`);
       const { productionDeploymentId } = await project(target.slug);
       console.log(`\n${url(deploymentHost(target.slug, id, stack.domain))}`);
-      if (productionDeploymentId === id) console.log(url(productionHost(target.slug, stack.domain)));
+      if (productionDeploymentId === id) console.log(url(await findLiveHost(db, target, stack.domain)));
       else console.log(url(branchHost(target.slug, result.branch, stack.domain)));
       return;
     }
     case 'list':
       for (const p of await loadEverything(db)) {
-        console.log(`${p.slug}  ${url(productionHost(p.slug, stack.domain))}${p.autoPromote ? '' : '  (auto-promote off)'}`);
+        console.log(`${p.slug}  ${url(liveHost(p.slug, stack.domain, p.domains))}${p.autoPromote ? '' : '  (auto-promote off)'}`);
         if (p.requestError) console.log(`  last promotion failed: ${p.requestError}`);
         for (const d of p.deployments.toReversed()) {
           const live = d.id === p.productionDeploymentId ? ' LIVE' : '';
@@ -103,7 +103,7 @@ async function main(db: Db, stack: ReturnType<typeof currentStack>): Promise<voi
         current = await project(target.slug);
       } while (current.requestedDeploymentId === id);
       if (current.requestError) throw new Error(current.requestError);
-      console.log(`${id} is live at ${url(productionHost(target.slug, stack.domain))}`);
+      console.log(`${id} is live at ${url(await findLiveHost(db, target, stack.domain))}`);
       if (target.autoPromote && !current.autoPromote) {
         console.log(`New deployments no longer go live by themselves. To undo: levi auto-promote ${target.slug} on`);
       }

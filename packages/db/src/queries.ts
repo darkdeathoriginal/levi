@@ -19,8 +19,9 @@ import {
   shouldAutoPromote,
 } from '@levi/core';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
+import { assertNameIsFree, type Domain } from './domains.ts';
 import type { Db } from './index.ts';
-import { allowedEmails, buildLogChunks, deployments, envVars, projects, serverAlerts, sessions, users } from './schema.ts';
+import { allowedEmails, buildLogChunks, deployments, domains, envVars, projects, serverAlerts, sessions, users } from './schema.ts';
 
 export type Project = typeof projects.$inferSelect;
 export type Deployment = typeof deployments.$inferSelect;
@@ -49,9 +50,10 @@ export type NewProject = Pick<Project, 'slug' | 'repoUrl'> & Partial<Pick<Projec
 export async function createProject(
   db: Db,
   input: NewProject,
-  options: RepoUrlOptions = {},
+  options: RepoUrlOptions & { /** Checks that no project has this name's address as a domain. */ appsDomain?: string } = {},
 ): Promise<Project> {
   assertProjectSlug(input.slug);
+  if (options.appsDomain) await assertNameIsFree(db, input.slug, options.appsDomain);
   assertRepoUrl(input.repoUrl, options);
   if (input.productionBranch !== undefined) assertBranch(input.productionBranch);
   if (input.healthPath !== undefined && !input.healthPath.startsWith('/')) {
@@ -535,8 +537,12 @@ export async function setAutoPromote(db: Db, projectId: string, autoPromote: boo
 }
 
 export async function requestProjectDeletion(db: Db, projectId: string): Promise<void> {
-  await db.update(projects).set({ deletedAt: new Date() }).where(eq(projects.id, projectId));
-  await wakeWorker(db);
+  await db.transaction(async (tx) => {
+    await tx.update(projects).set({ deletedAt: new Date() }).where(eq(projects.id, projectId));
+    // At once, so that another project can take them over.
+    await tx.delete(domains).where(eq(domains.projectId, projectId));
+    await wakeWorker(tx);
+  });
 }
 
 export async function removeProject(db: Db, projectId: string): Promise<void> {
@@ -557,12 +563,17 @@ export async function recoverInterrupted(db: Db, maxAttempts: number): Promise<D
   return stuck;
 }
 
-export type ProjectWithDeployments = Project & { deployments: Deployment[] };
+export type ProjectWithDeployments = Project & { deployments: Deployment[]; domains: Domain[] };
 
 async function readEverything(db: Pick<Db, 'select'>): Promise<ProjectWithDeployments[]> {
   const allProjects = await db.select().from(projects);
   const allDeployments = await db.select().from(deployments).orderBy(asc(deployments.number));
-  return allProjects.map((p) => ({ ...p, deployments: allDeployments.filter((d) => d.projectId === p.id) }));
+  const allDomains = await db.select().from(domains).orderBy(asc(domains.createdAt), asc(domains.host));
+  return allProjects.map((p) => ({
+    ...p,
+    deployments: allDeployments.filter((d) => d.projectId === p.id),
+    domains: allDomains.filter((d) => d.projectId === p.id),
+  }));
 }
 
 /** One snapshot, so a project never points at a deployment that is missing from the list. */

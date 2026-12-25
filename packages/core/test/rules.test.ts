@@ -6,7 +6,9 @@ import {
   deploymentHost,
   hostnames,
   imagesToKeep,
+  liveHost,
   isFinished,
+  parseDomain,
   pausesAutoPromote,
   renderRoutes,
   type RoutedProject,
@@ -121,8 +123,20 @@ describe('hostnames', () => {
   });
 });
 
+describe('domains', () => {
+  it('reads what people paste', () => {
+    const cases = { 'Shop.Example.com': 'shop.example.com', ' https://example.com/ ': 'example.com', 'example.com.': 'example.com', 'bücher.example': 'xn--bcher-kva.example' };
+    for (const [entered, host] of Object.entries(cases)) expect(parseDomain(entered)).toBe(host);
+  });
+
+  it('refuses everything that is not one name', () => {
+    const wrong = ['', 'shop', '*.example.com', '1.2.3.4', '[::1]', 'example.com/shop', 'example.com:8080', 'a b.com', 'a_b.com', '-a.com', 'a..com', 'me@example.com', 'x`)||Host(`y.com', `${'a'.repeat(64)}.com`];
+    for (const entered of wrong) expect(() => parseDomain(entered), entered).toThrow();
+  });
+});
+
 describe('routes', () => {
-  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, entryPoint: 'websecure', metricsHost: 'm.invalid' };
+  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, entryPoint: 'websecure', metricsHost: 'm.invalid', domainToken: 'token' };
   const shop: RoutedProject = {
     slug: 'shop',
     productionBranch: 'main',
@@ -146,13 +160,57 @@ describe('routes', () => {
   it('marks everything except production as noindex', () => {
     const { http } = JSON.parse(renderRoutes([shop], options).content);
     expect(http.routers['host-shop-apps-test'].middlewares).toBeUndefined();
-    expect(http.routers['host-shop-git-main-apps-test'].middlewares).toEqual(['noindex']);
+    expect(http.routers['host-shop--git--main-apps-test'].middlewares).toEqual(['noindex']);
   });
 
   it('has a revision that depends only on the routes', () => {
     const first = renderRoutes([shop], options);
     expect(renderRoutes([structuredClone(shop)], options)).toEqual(first);
     expect(renderRoutes([{ ...shop, productionDeploymentId: 'd2' }], options).revision).not.toBe(first.revision);
+  });
+
+  describe('with domains', () => {
+    const connectedAt = new Date();
+    const own = (host: string, connected = true) => ({ host, connectedAt: connected ? connectedAt : null });
+
+    it('serves the live version, and nothing before there is one', () => {
+      const domains = [own('example.com'), own('www.example.com', false)];
+      const hosts = hostnames([{ ...shop, domains }], 'apps.test');
+      for (const { host } of domains) expect(hosts.get(host)).toEqual({ deploymentId: 'd1', production: true });
+      expect(hostnames([{ ...shop, productionDeploymentId: null, domains }], 'apps.test').has('example.com')).toBe(false);
+    });
+
+    it('lets a project keep its own name, and a domain win over a preview', () => {
+      const other: RoutedProject = { ...shop, slug: 'other', productionDeploymentId: 'd9', deployments: [deployment(9)] };
+      const hosts = hostnames([{ ...other, domains: [own('shop.apps.test'), own('shop-d2.apps.test')] }, shop], 'apps.test');
+      expect(hosts.get('shop.apps.test')?.deploymentId).toBe('d1');
+      expect(hosts.get('shop-d2.apps.test')?.deploymentId).toBe('d9');
+    });
+
+    it('asks for a certificate only once the name leads here, and only if the wildcard does not cover it', () => {
+      const domains = [own('new.example.com', false), own('old.example.com'), own('extra.apps.test')];
+      const { routers } = JSON.parse(renderRoutes([{ ...shop, domains }], options).content).http;
+      expect(routers['host-new-example-com'].tls).toEqual({});
+      expect(routers['host-old-example-com'].tls).toEqual({ certResolver: 'domains' });
+      expect(routers['check-old-example-com']).toMatchObject({ tls: { certResolver: 'domains' }, middlewares: ['domain-check'] });
+      expect(routers['host-extra-apps-test'].tls).toBeUndefined();
+      expect(routers['host-shop-apps-test'].tls).toBeUndefined();
+      const plain = JSON.parse(renderRoutes([{ ...shop, domains }], { ...options, entryPoint: 'web' }).content).http;
+      expect(JSON.stringify(plain.routers)).not.toContain('tls');
+    });
+
+    it('keeps names apart that differ only in a dash and a dot', () => {
+      const domains = [own('a-b.com'), own('a.b.com')];
+      const { routers } = JSON.parse(renderRoutes([{ ...shop, domains }], options).content).http;
+      const rules = Object.values(routers).map((r) => (r as { rule: string }).rule);
+      for (const { host } of domains) expect(rules).toContain(`Host(\`${host}\`)`);
+    });
+
+    it('shows the first one that works as the address', () => {
+      expect(liveHost('shop', 'apps.test')).toBe('shop.apps.test');
+      expect(liveHost('shop', 'apps.test', [own('new.com', false)])).toBe('shop.apps.test');
+      expect(liveHost('shop', 'apps.test', [own('new.com', false), own('old.com'), own('older.com')])).toBe('old.com');
+    });
   });
 
   it('always serves the dashboard, above any app', () => {

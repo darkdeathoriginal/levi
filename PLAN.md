@@ -11,7 +11,7 @@ Decisions made:
 | Who deploys | You and your team | Docker isolation with limits is enough; no billing or microVMs |
 | Where apps run | One Linux VPS | No scheduler, no image registry, no Kubernetes |
 | Backend | TypeScript | One pnpm workspace with shared types |
-| Extra v1 features | PR previews, logs and metrics | Custom domains and a CLI come later |
+| Extra v1 features | PR previews, logs and metrics | Custom domains came right after; a CLI comes later |
 
 ### What the earlier prototype (`../vercel-new`) teaches us
 
@@ -109,11 +109,11 @@ Names are cut to the 63-character DNS label limit with a short hash. Previews se
 
 ## Data model
 
-Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
+Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `domains` (name, project, since when it leads here, what is wrong), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
 
 For GitHub: `github_apps` (encrypted keys), `github_events` (which branch or pull request changed), `pull_requests`.
 
-Later: `audit_log`. Hostnames are worked out from the deployments, so they need no table until custom domains.
+Later: `audit_log`. All other hostnames are worked out from the deployments, so they need no table.
 
 Env values use AES-256-GCM, with the key in a file on the server and outside the database. Losing that key makes the values unrecoverable, so it needs its own backup.
 
@@ -152,7 +152,7 @@ Each phase ends with something you can use.
 **Phase 5 (done): logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment. Retention: 7 days for logs, 30 for metrics, with a disk cap.
 *Done when:* an error thrown in a deployed app is findable in the dashboard within seconds.
 
-**Later:** custom domains, idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
+**Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
 
 ## Updating
 

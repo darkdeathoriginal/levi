@@ -2,10 +2,13 @@
 services:
   pebble:
     image: ghcr.io/letsencrypt/pebble:latest
-    command: [-config, /test/config/pebble-config.json, -dnsserver, "challtestsrv:8053"]
+    command: [-config, /pebble.json, -dnsserver, "challtestsrv:8053"]
+    volumes:
+      - { type: bind, source: "${LEVI_TEST_DIR}/pebble.json", target: /pebble.json, read_only: true }
     networks: [control]
   challtestsrv:
     image: ghcr.io/letsencrypt/pebble-challtestsrv:latest
+    command: [-defaultIPv4, "", -defaultIPv6, ""]
     networks: [control]
   traefik:
     environment:

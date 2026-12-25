@@ -2,6 +2,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema.ts';
 
+export * from './domains.ts';
 export * from './github.ts';
 export * from './queries.ts';
 export * from './schema.ts';

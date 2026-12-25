@@ -6,12 +6,14 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { db, deleteTestProjects, docker, dockerStatus, logOf, pool, PREFIX, push, stack, waitFor } from '../../worker/test/stack.ts';
+import { db, deleteTestProjects, docker, dockerStatus, get, logOf, pool, PREFIX, push, stack, waitFor } from '../../worker/test/stack.ts';
 
 const EMAIL = 'e2e@levi.invalid';
 const slug = `${PREFIX}dashboard`;
 const projectUrl = `${stack.dashboardUrl}/projects/${slug}`;
 const liveUrl = `http://${productionHost(slug, stack.domain)}:${stack.port}`;
+/** Browsers find every name under localhost by themselves. */
+const OWN = 'www.e2e-own.localhost';
 const BUILD_MS = 10 * 60_000;
 
 let browser: Browser;
@@ -191,6 +193,33 @@ it('sets the lasting folders of an app, and explains a wrong one', async () => {
   await waitFor('the change', async () => (await project())!.storage.length === 0);
 });
 
+it('adds a domain, says what is missing, and serves the app there', async () => {
+  await page.goto(`${projectUrl}/settings`);
+  const domains = page.getByRole('region', { name: 'Domains' });
+  const add = async (value: string, answer: string | RegExp) => {
+    await domains.getByLabel('Domain', { exact: true }).fill(value);
+    await domains.getByRole('button', { name: 'Add domain' }).click();
+    await domains.getByText(answer).first().waitFor();
+  };
+  await add('not a domain', /Not a domain name/);
+  expect(await domains.getByLabel('Domain', { exact: true }).inputValue()).toBe('not a domain');
+  await add(new URL(stack.dashboardUrl).hostname, /belongs to the dashboard/);
+  await add(`https://${OWN.toUpperCase()}/`, `Added ${OWN}`);
+  await add(OWN, /already belongs to the project/);
+  await domains.getByText('Not connected yet').waitFor();
+  await domains.getByText(/create an A record/).waitFor();
+
+  // The page looks again by itself. What someone is writing meanwhile has to stay.
+  await page.getByLabel('Start command').fill('node half-written');
+  await page.waitForTimeout(6_000);
+  expect(await page.getByLabel('Start command').inputValue()).toBe('node half-written');
+
+  const tab = await page.context().newPage();
+  await tab.goto(`http://${OWN}:${stack.port}`);
+  expect(await tab.locator('#root p').innerText()).toBeTruthy();
+  await tab.close();
+});
+
 it('deploys again, then rolls back and turns automatic promotion on again', async () => {
   await pressDeploy();
   await state('Live').waitFor({ timeout: BUILD_MS });
@@ -317,6 +346,13 @@ it('has no accessibility problems that can be found by a program', async () => {
     }
   }
   await page.emulateMedia({ colorScheme: null, reducedMotion: null });
+});
+
+it('removes a domain', async () => {
+  await page.goto(`${projectUrl}/settings`);
+  await page.getByRole('button', { name: `Remove ${OWN}` }).click();
+  await page.getByRole('button', { name: `Remove ${OWN}` }).waitFor({ state: 'detached' });
+  await waitFor('the app to leave', async () => (await get(OWN)).status === 404);
 });
 
 it('needs the project name to delete it', async () => {

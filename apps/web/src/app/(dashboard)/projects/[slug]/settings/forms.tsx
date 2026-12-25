@@ -2,7 +2,7 @@
 
 import { useActionState } from 'react';
 import { BuildFields, Field, FormMessage } from '../../../../../components/fields.tsx';
-import { deleteProjectAction, type FormState, saveEnvAction, updateProjectAction } from '../../../../actions.ts';
+import { addDomainAction, deleteProjectAction, type FormState, saveEnvAction, updateProjectAction } from '../../../../actions.ts';
 
 export function EnvForm({ slug }: { slug: string }) {
   const [state, submit, busy] = useActionState<FormState, FormData>(saveEnvAction.bind(null, slug), {});
@@ -31,6 +31,23 @@ export function EnvForm({ slug }: { slug: string }) {
         ))}
         <button type="submit" className="button button-primary" disabled={busy}>
           {busy ? 'Saving…' : 'Save'}
+        </button>
+        <FormMessage state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function DomainForm({ slug }: { slug: string }) {
+  const [state, submit, busy] = useActionState<FormState, FormData>(addDomainAction.bind(null, slug), {});
+  return (
+    <form action={submit} className="grid gap-3 p-5">
+      <Field label="Domain">
+        <input className="input max-w-sm font-mono" name="domain" defaultValue={state.values?.domain} placeholder="shop.example.com" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="button button-primary" disabled={busy}>
+          {busy ? 'Adding…' : 'Add domain'}
         </button>
         <FormMessage state={state} />
       </div>

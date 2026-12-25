@@ -1,6 +1,7 @@
 export * from './crypto.ts';
 export * from './detect.ts';
 export * from './dockerfile.ts';
+export * from './domains.ts';
 export * from './env.ts';
 export * from './errors.ts';
 export * from './naming.ts';

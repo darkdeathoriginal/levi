@@ -2,6 +2,7 @@
 
 import { githubRepo, InputError } from '@levi/core';
 import {
+  addDomain,
   approveDeployment,
   cancelDeployment,
   createDeployment,
@@ -12,6 +13,7 @@ import {
   findProject,
   linkProject,
   type Project,
+  removeDomain,
   removeGithubApp,
   requestProjectDeletion,
   requestPromotion,
@@ -205,6 +207,19 @@ export async function saveEnvAction(slug: string, _: FormState, form: FormData):
 
 export async function deleteEnvAction(slug: string, target: EnvTarget, name: string): Promise<FormState> {
   return finish(await attempt(async () => deleteEnvVar(server().db, (await projectBy(slug)).id, target, name)));
+}
+
+export async function addDomainAction(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  let host = '';
+  const state = await attempt(async () => {
+    const { db, domain, dashboardUrl } = server();
+    host = await addDomain(db, (await projectBy(slug)).id, text(form, 'domain'), { appsDomain: domain, dashboardUrl });
+  }, form);
+  return finish(state.error ? state : { saved: `Added ${host}.` });
+}
+
+export async function removeDomainAction(slug: string, host: string): Promise<FormState> {
+  return finish(await attempt(async () => removeDomain(server().db, (await projectBy(slug)).id, host)));
 }
 
 export async function deleteProjectAction(slug: string, _: FormState, form: FormData): Promise<FormState> {

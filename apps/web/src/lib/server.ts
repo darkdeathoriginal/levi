@@ -15,6 +15,7 @@ function create() {
   const { db } = connect(required('LEVI_DATABASE_URL'));
   const masterKey = parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8'));
   const dashboardUrl = new URL(required('LEVI_DASHBOARD_URL')).origin;
+  const domain = required('LEVI_APPS_DOMAIN');
   const githubUrl = process.env.LEVI_GITHUB_URL || 'https://github.com';
   const githubApiUrl = process.env.LEVI_GITHUB_API_URL || 'https://api.github.com';
 
@@ -56,8 +57,10 @@ function create() {
     logs: new LogStore(required('LEVI_LOGS_URL')),
     metrics: new MetricStore(required('LEVI_METRICS_URL')),
     auth,
-    domain: required('LEVI_APPS_DOMAIN'),
-    repoOptions: { allowFile: process.env.LEVI_ALLOW_FILE_REPOS === '1', githubUrl },
+    domain,
+    /** Set on a server that is reached through a tunnel: where the tunnel finds Levi. */
+    tunnelPort: process.env.LEVI_TUNNEL_PORT || undefined,
+    repoOptions: { allowFile: process.env.LEVI_ALLOW_FILE_REPOS === '1', githubUrl, appsDomain: domain },
     /** The public address of an app's hostname. */
     appUrl: (host: string) => publicUrl(dashboardUrl, host, process.env.LEVI_APPS_PORT),
   };

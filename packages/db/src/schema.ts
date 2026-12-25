@@ -127,6 +127,23 @@ export const envVars = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.target, t.name] })],
 );
 
+/** Names of their own that projects are also served at. A name belongs to one project only. */
+export const domains = pgTable(
+  'domains',
+  {
+    host: text('host').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** When a request for this name first arrived at this server. */
+    connectedAt: time('connected_at'),
+    /** What the last check found wrong. */
+    problem: text('problem'),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('domains_project').on(t.projectId)],
+);
+
 /** What is wrong with the server right now. The worker adds and removes these. */
 export const serverAlerts = pgTable('server_alerts', {
   id: text('id').primaryKey(),

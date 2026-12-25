@@ -24,6 +24,11 @@ services:
       - --certificatesResolvers.levi.acme.dnsChallenge.provider=${LEVI_DNS_PROVIDER:?}
       - --certificatesResolvers.levi.acme.dnsChallenge.resolvers=${LEVI_DNS_RESOLVERS:-1.1.1.1:53,8.8.8.8:53}
       - --certificatesResolvers.levi.acme.dnsChallenge.propagation.disableChecks=${LEVI_DNS_SKIP_CHECKS:-false}
+      # Domains of single projects can be at any DNS provider, so these are proven by answering on port 80.
+      - --certificatesResolvers.domains.acme.email=${LEVI_ACME_EMAIL:?}
+      - --certificatesResolvers.domains.acme.storage=/certs/domains.json
+      - --certificatesResolvers.domains.acme.caServer=${LEVI_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --certificatesResolvers.domains.acme.httpChallenge.entryPoint=web
       - --entryPoints.probe.address=:8082 # for the worker, not published
       - --providers.file.directory=/routes
       - --providers.file.watch=true

@@ -66,6 +66,22 @@ ingress:
 
 `levi.example.com` and `*.example.com` also need DNS records that point to the tunnel.
 
+## Domains of single projects
+
+Under **Domains** in a project's settings, add any name you own, such as `shop.com`. The page shows what to set up for it,
+and Levi checks by itself when the name leads here. The live version answers there from the first moment on, so you can add
+the name before you move it, and nobody sees a gap. The address that Levi gives keeps working, and previews stay there.
+
+- **With a server of its own:** create an A record with the server's IP address. Levi gets a certificate for this one name
+  once it leads here. Port 80 has to stay open for that.
+- **Behind a tunnel:** the name needs a DNS record that points to the tunnel, and a rule in the tunnel's settings. To
+  need no more rules, let the last one send every other name to Levi: `- service: http://localhost:8880`. Levi answers
+  names that it does not know with 404.
+- `shop.com` and `www.shop.com` are two names. Add both if both should work.
+- A second name under your domain for apps works too, such as `other.example.com`. It needs no DNS record.
+- Some apps have their own address in a variable, for sign-in or links. Change it there too, and deploy again.
+- The dashboard and GitHub show the first name that works.
+
 ## Node servers
 
 An app without Next.js, Vite or Create React App, but with a `start` script, runs as a Node server: Express, WebSockets and
@@ -102,7 +118,6 @@ on the server; `levi data delete <volume>` removes it for good.
 
 ## What cannot move to Levi yet
 
-- **Apps with an address outside your domain for apps.** Levi has no custom domains yet.
 - Apps that reach something on the server through `localhost`. Inside Levi, `localhost` is the app itself.
 
 ## The `levi` command

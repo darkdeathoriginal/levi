@@ -1,5 +1,5 @@
-import { containerName, type DeploymentState, deploymentHost, imageTag, productionHost, usesStorage } from '@levi/core';
-import { type Db, type Deployment, type Project, readEnvSnapshot, transition, updateDeployment } from '@levi/db';
+import { containerName, type DeploymentState, deploymentHost, imageTag, usesStorage } from '@levi/core';
+import { type Db, type Deployment, findLiveHost, type Project, readEnvSnapshot, transition, updateDeployment } from '@levi/db';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { BuildLog } from './build-log.ts';
@@ -74,7 +74,7 @@ export async function deploy(context: DeployContext, project: Project, deploymen
     state = 'ready';
     if (keepsData && !result.promoted) log.line('Ready, but not running: only the live version may use the stored data. It starts when you make it live');
     else log.line(`Ready at ${deploymentHost(project.slug, deployment.id, config.domain)}`);
-    if (result.promoted) log.line(`Live at ${productionHost(project.slug, config.domain)}`);
+    if (result.promoted) log.line(`Live at ${await findLiveHost(db, project, config.domain)}`);
     console.log(`${project.slug}: ${deployment.id} is ready${result.promoted ? ' and live' : ''}`);
   } catch (error) {
     // On shutdown the state is left as it is; the next start picks the deployment up again.

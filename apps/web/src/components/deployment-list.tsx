@@ -1,5 +1,5 @@
-import { branchHost, productionHost, wantedDeployments } from '@levi/core';
-import { type Deployment, listDeployments, openPulls, type Project } from '@levi/db';
+import { branchHost, liveHost, wantedDeployments } from '@levi/core';
+import { type Deployment, listDeployments, listDomains, openPulls, type Project } from '@levi/db';
 import { GitBranch } from 'lucide-react';
 import Link from 'next/link';
 import { duration, pullUrl, timeAgo } from '../lib/format.ts';
@@ -16,7 +16,8 @@ interface Props {
 export async function DeploymentList({ rows, withProject }: Props) {
   const { db, domain, appUrl } = server();
   const projects = [...new Map(rows.map((r) => [r.project.id, r.project])).values()];
-  const [pulls, ...recent] = await Promise.all([openPulls(db, projects.map((p) => p.id)), ...projects.map((p) => listDeployments(db, p.id, 200))]);
+  const ids = projects.map((p) => p.id);
+  const [pulls, domains, ...recent] = await Promise.all([openPulls(db, ids), listDomains(db, ids), ...projects.map((p) => listDeployments(db, p.id, 200))]);
   const pullOf = new Map(pulls.map((p) => [`${p.projectId} ${p.branch}`, p.number]));
   const known = new Map(projects.map((p, i) => [p.id, { live: recent[i]!.find((d) => d.id === p.productionDeploymentId), running: new Set(wantedDeployments(recent[i]!, null, p.storage.length > 0).map((d) => d.id)) }]));
 
@@ -26,7 +27,7 @@ export async function DeploymentList({ rows, withProject }: Props) {
         const { live, running } = known.get(project.id)!;
         const isLive = d.id === project.productionDeploymentId;
         const pull = pullOf.get(`${project.id} ${d.branch}`);
-        const host = isLive ? productionHost(project.slug, domain) : running.has(d.id) ? branchHost(project.slug, d.branch, domain) : undefined;
+        const host = isLive ? liveHost(project.slug, domain, domains.filter((c) => c.projectId === project.id)) : running.has(d.id) ? branchHost(project.slug, d.branch, domain) : undefined;
         return (
           <li key={d.id} className="relative flex items-start gap-3 px-4 py-3 first:rounded-t-lg last:rounded-b-lg hover:bg-hover/50 sm:items-center">
             <div className="grid min-w-0 flex-1 gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_9rem_8rem] sm:items-center">

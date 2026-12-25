@@ -9,6 +9,7 @@ import { loadConfig } from './config.ts';
 import { Containers } from './containers.ts';
 import { Control } from './control.ts';
 import { deploy } from './deploy.ts';
+import { DomainCheck } from './domains.ts';
 import { GithubSync } from './github.ts';
 import { ServerHealth } from './server-health.ts';
 import { Telemetry } from './telemetry.ts';
@@ -51,6 +52,7 @@ const containers = new Containers(config);
 const telemetry = new Telemetry(config, db, containers, signal);
 const control = new Control(config, db, containers, telemetry, signal);
 const github = new GithubSync(config, db);
+const domainCheck = new DomainCheck(config, db);
 const builder = new Builder(config, signal);
 const health = new ServerHealth(config, db, containers, builder, signal);
 
@@ -90,6 +92,12 @@ const canceling = keepRunning('Cancel', async () => {
 const syncing = keepRunning('GitHub', async () => {
   const next = idle(2_000);
   await github.step();
+  await next;
+});
+
+const connecting = keepRunning('Domains', async () => {
+  const next = idle(2_000);
+  await domainCheck.step();
   await next;
 });
 
@@ -137,7 +145,7 @@ for (const name of ['SIGTERM', 'SIGINT'] as const) {
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
-await Promise.all([reconciling, canceling, syncing, checking, watching, following, measuring, ...builders]);
+await Promise.all([reconciling, canceling, syncing, connecting, checking, watching, following, measuring, ...builders]);
 session.release(true);
 await pool.end();
 process.exit(0);

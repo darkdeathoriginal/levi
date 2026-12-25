@@ -43,6 +43,13 @@
       "when": 1797947908461,
       "tag": "0005_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798195967353,
+      "tag": "0006_domains",
+      "breakpoints": true
     }
   ]
 }
