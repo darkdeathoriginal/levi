@@ -112,6 +112,11 @@ describe('Node servers', () => {
     });
   });
 
+  it('have OpenSSL, which Prisma needs', async () => {
+    const { productionDeploymentId } = (await findProject(db, `${PREFIX}node-server`))!;
+    expect(await docker('exec', containerName(productionDeploymentId!), 'openssl', 'version')).toMatch(/^OpenSSL 3/);
+  });
+
   it('can use WebSockets', async () => {
     // By hand, because the built-in client cannot be told which host to ask for.
     const headers = {

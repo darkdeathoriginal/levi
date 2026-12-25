@@ -77,6 +77,8 @@ FROM scratch AS meta
 COPY --from=build /out/meta/ /
 
 FROM node:${plan.nodeMajor}-bookworm-slim AS server
+# Prisma's own programs need it, and the slim image has none. First, so that all apps share this layer.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1${isServer ? ' pnpm_config_verify_deps_before_run=false' : ''}
 ${installTools(runtimeTools, '--mount=type=tmpfs,target=/tmp/npm ')}
 WORKDIR /srv
