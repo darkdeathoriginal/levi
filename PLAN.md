@@ -89,6 +89,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 
 - **Production is a pointer.** `projects.production_deployment_id` decides what is live. Promote and rollback only move the pointer.
 - **Stored data has one user.** An app with lasting folders stops before its next version starts, and comes back if that fails. Only the live version gets the folders.
+- **App files are read in isolation.** The dashboard asks the worker for a page of a SQLite table. The worker reads it in a container without a network that only has the app's folders, opens it read-only and stops after 4 seconds. Nothing is kept.
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.

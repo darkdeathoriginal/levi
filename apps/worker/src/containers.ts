@@ -1,9 +1,12 @@
-import { APP_PORT, containerName, type EnvVars, type RuntimeKind } from '@levi/core';
+import { APP_PORT, containerName, type DatabaseQuery, type DatabaseView, type EnvVars, type RuntimeKind } from '@levi/core';
 import { dockerSince } from '@levi/telemetry';
 import Docker from 'dockerode';
 import type { Readable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
 import { Agent } from 'node:http';
+import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import type { Config } from './config.ts';
 
 const LABEL = 'levi.managed';
@@ -37,6 +40,8 @@ const PROBE_SCRIPT = `
 fetch('http://' + require('os').hostname() + ':${APP_PORT}' + process.argv[1], { redirect: 'manual', signal: AbortSignal.timeout(15000) })
   .then((r) => { console.log('answered with status ' + r.status); process.exit(r.status < 500 ? 0 : 1); })
   .catch((e) => { console.log('did not answer (' + (e.cause?.code ?? e.name) + ')'); process.exit(1); });`;
+
+const DATABASE_READER = fileURLToPath(new URL('read-database.ts', import.meta.url));
 
 export const isNotFound = (error: unknown) => (error as { statusCode?: number }).statusCode === 404;
 
@@ -88,6 +93,60 @@ export class Containers {
       if (StatusCode !== 0) throw new Error(`The lasting folders could not be prepared: ${await this.#recentLogs(container)}`);
     } finally {
       await this.#discard(name);
+    }
+  }
+
+  /** Looks into a SQLite file of an app, in a container that can reach nothing else. */
+  async readDatabase(folders: { folder: string; volume: string }[], query: DatabaseQuery): Promise<DatabaseView> {
+    const existing: StoredFolder[] = [];
+    for (const { folder, volume } of folders) {
+      // Docker would make a missing one, but without its labels.
+      const found = await this.#docker.getVolume(volume).inspect().catch((error: unknown) => {
+        if (!isNotFound(error)) throw error;
+      });
+      if (found) existing.push({ volume, path: `/data/${folder}`, labels: {} });
+    }
+    if (!existing.length) return { files: [] };
+
+    const { Image } = await this.#docker.getContainer(hostname()).inspect();
+    const name = `levi-database-${randomUUID()}`;
+    const container = await this.#docker.createContainer({
+      name,
+      Image,
+      User: 'node',
+      Cmd: ['timeout', '--signal=KILL', '20', 'node', DATABASE_READER, JSON.stringify(query)],
+      // Otherwise Compose takes it for the worker.
+      Labels: { 'com.docker.compose.project': '', 'com.docker.compose.service': '' },
+      HostConfig: {
+        AutoRemove: true,
+        NetworkMode: 'none',
+        ReadonlyRootfs: true,
+        CapDrop: ['ALL'],
+        SecurityOpt: ['no-new-privileges'],
+        Memory: 384 * 1024 * 1024,
+        MemorySwap: 384 * 1024 * 1024,
+        NanoCpus: 1_000_000_000,
+        PidsLimit: 64,
+        // What apps store does not belong into Docker's logs.
+        LogConfig: { Type: 'none', Config: {} },
+        // Not read-only: SQLite needs its helper file to read a database that is in use.
+        Mounts: mounts(existing),
+      },
+    });
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const stream = (await container.attach({ stream: true, stdout: true, stderr: true })) as unknown as Readable;
+      timer = setTimeout(() => stream.destroy(new Error('The database reader did not finish')), 30_000);
+      await container.start();
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+      return JSON.parse(demux(Buffer.concat(chunks))) as DatabaseView;
+    } finally {
+      clearTimeout(timer);
+      // It removes itself, unless something went wrong. 409: it is doing so right now.
+      await this.#discard(name).catch((error: { statusCode?: number }) => {
+        if (error.statusCode !== 409) throw error;
+      });
     }
   }
 

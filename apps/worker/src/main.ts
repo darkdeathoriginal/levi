@@ -9,6 +9,7 @@ import { loadConfig } from './config.ts';
 import { Containers } from './containers.ts';
 import { Control } from './control.ts';
 import { deploy } from './deploy.ts';
+import { serveDatabases } from './database-server.ts';
 import { DomainCheck } from './domains.ts';
 import { GithubSync } from './github.ts';
 import { ServerHealth } from './server-health.ts';
@@ -142,10 +143,13 @@ for (const name of ['SIGTERM', 'SIGINT'] as const) {
   });
 }
 
+const databases = serveDatabases(config, db, containers);
+
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
 await Promise.all([reconciling, canceling, syncing, connecting, checking, watching, following, measuring, ...builders]);
+databases.close();
 session.release(true);
 await pool.end();
 process.exit(0);

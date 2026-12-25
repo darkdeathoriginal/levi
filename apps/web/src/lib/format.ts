@@ -21,3 +21,9 @@ export const pullUrl = (repoUrl: string, number: number) => `${webAddress(repoUr
 
 /** "https://github.com/you/shop.git" becomes "you/shop". */
 export const repoName = (url: string) => new URL(url).pathname.replace(/^\/+|\.git$/g, '');
+
+export function fileSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+  const [size, unit] = ([[1e9, 'GB'], [1e6, 'MB'], [1e3, 'kB']] as const).find(([s]) => bytes >= s)!;
+  return `${(bytes / size).toFixed(bytes / size < 10 ? 1 : 0)} ${unit}`;
+}

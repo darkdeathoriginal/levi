@@ -107,6 +107,9 @@ the app's own folder.
 - **SQLite:** put the database in a folder of its own, and point the app there, for example with
   `DATABASE_URL=file:./data/app.db`. A folder that also holds code, such as `prisma`, would hide later versions of it.
 
+A project with lasting folders has a **Database** page in the dashboard. It shows the tables of every SQLite file in them,
+with search and sorting. Everyone who may sign in to Levi can see this data, but nobody can change it there.
+
 To bring in files that an app already has on this server, deploy it to Levi once, stop the old program, and copy them:
 
 ```sh

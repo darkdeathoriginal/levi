@@ -1,4 +1,5 @@
 export * from './crypto.ts';
+export * from './database.ts';
 export * from './detect.ts';
 export * from './dockerfile.ts';
 export * from './domains.ts';

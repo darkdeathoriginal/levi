@@ -10,10 +10,10 @@ import { isCurrent, sectionsOf, whereIs } from './sections.ts';
 import { Switcher, type SwitcherProject } from './switcher.tsx';
 
 /** Where we are, as links to every step above. */
-function Path() {
+function Path({ projects }: { projects: SwitcherProject[] }) {
   const path = usePathname();
   const { slug, section, rest } = whereIs(path);
-  const sections = sectionsOf(slug);
+  const sections = sectionsOf(slug, projects);
   const here = sections.find((s) => isCurrent(s, path));
   const steps: { name: string; href?: string }[] = [{ name: 'Projects', href: '/' }];
   if (slug) steps.push({ name: slug, href: `/projects/${slug}` });
@@ -47,7 +47,7 @@ function Path() {
 export function TopBar({ projects, email, theme }: { projects: SwitcherProject[]; email: string; theme: Theme }) {
   return (
     <header className="sticky top-0 z-20 flex h-12 items-center border-b border-line bg-page px-4 md:px-6">
-      <Path />
+      <Path projects={projects} />
       <div className="flex min-w-0 flex-1 items-center gap-3 md:hidden">
         <Link href="/" aria-label="Levi, all projects" className="flex p-1">
           <Mark className="size-6" />
@@ -64,19 +64,19 @@ export function TopBar({ projects, email, theme }: { projects: SwitcherProject[]
 }
 
 /** On phones, the sections are at the bottom, in reach of the thumb. */
-export function BottomBar() {
+export function BottomBar({ projects }: { projects: SwitcherProject[] }) {
   const path = usePathname();
   const { slug } = whereIs(path);
   return (
     <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden">
-      {sectionsOf(slug).map((section) => {
+      {sectionsOf(slug, projects).map((section) => {
         const { href, name, icon: Icon } = section;
         return (
           <Link
             key={href}
             href={href}
             aria-current={isCurrent(section, path) ? 'page' : undefined}
-            className="flex min-w-0 flex-col items-center gap-0.5 py-2 text-[11px] text-muted aria-[current]:font-medium aria-[current]:text-ink"
+            className="flex min-w-0 flex-col items-center gap-0.5 py-2 text-[10px] tracking-tight text-muted min-[375px]:text-[11px] aria-[current]:font-medium aria-[current]:text-ink"
           >
             <Icon aria-hidden className="size-5" />
             <span className="max-w-full truncate">{name}</span>

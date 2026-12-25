@@ -1,5 +1,5 @@
 import { type Auth, createAuth } from '@levi/auth';
-import { parseMasterKey, publicUrl } from '@levi/core';
+import { type DatabaseQuery, databaseToken, type DatabaseView, parseMasterKey, publicUrl } from '@levi/core';
 import { connect, loadGithubApp } from '@levi/db';
 import { GithubClient } from '@levi/github';
 import { LogStore, MetricStore } from '@levi/telemetry';
@@ -44,8 +44,22 @@ function create() {
     return app && new GithubClient(githubApiUrl, app);
   }
 
+  /** Only the worker can reach the files of apps. */
+  async function readDatabase(query: DatabaseQuery): Promise<DatabaseView> {
+    const response = await fetch(`${required('LEVI_WORKER_URL')}/database`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${databaseToken(masterKey)}`, 'content-type': 'application/json' },
+      body: JSON.stringify(query),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(40_000),
+    });
+    if (!response.ok) throw new Error(`The worker answered with status ${response.status}`);
+    return (await response.json()) as DatabaseView;
+  }
+
   return {
     db,
+    readDatabase,
     masterKey,
     dashboardUrl,
     githubUrl,

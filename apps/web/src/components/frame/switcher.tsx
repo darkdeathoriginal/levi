@@ -10,6 +10,7 @@ import { StateDot } from '../state-badge.tsx';
 import { whereIs } from './sections.ts';
 
 export interface SwitcherProject {
+  keepsFiles: boolean;
   slug: string;
   state: DeploymentState | null;
 }

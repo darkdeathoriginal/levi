@@ -11,7 +11,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const user = await requireUser();
   const { db } = server();
   const [alerts, summaries, jar] = await Promise.all([listAlerts(db), listProjects(db), cookies()]);
-  const projects = summaries.map(({ project, latest }) => ({ slug: project.slug, state: latest?.state ?? null }));
+  const projects = summaries.map(({ project, latest }) => ({ slug: project.slug, state: latest?.state ?? null, keepsFiles: project.storage.length > 0 }));
   const theme = asTheme(jar.get(THEME_COOKIE)?.value);
   return (
     <div className="flex min-h-dvh">
@@ -32,7 +32,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           {children}
         </main>
       </div>
-      <BottomBar />
+      <BottomBar projects={projects} />
     </div>
   );
 }

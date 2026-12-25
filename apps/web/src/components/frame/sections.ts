@@ -1,4 +1,4 @@
-import { ChartLine, GitPullRequest, House, Layers, LayoutGrid, type LucideIcon, ScrollText, Settings } from 'lucide-react';
+import { ChartLine, Database, GitPullRequest, House, Layers, LayoutGrid, type LucideIcon, ScrollText, Settings } from 'lucide-react';
 
 export interface Section {
   href: string;
@@ -12,8 +12,8 @@ export function whereIs(path: string): { slug?: string; section: string; rest?: 
   return first === 'projects' && slug ? { slug: decodeURIComponent(slug), section, rest } : { section: first };
 }
 
-/** The links of the sidebar: for all projects, or for one. */
-export function sectionsOf(slug: string | undefined): Section[] {
+/** The links of the sidebar: for all projects, or for one. Only a project that keeps files can have a database. */
+export function sectionsOf(slug: string | undefined, projects: readonly { slug: string; keepsFiles: boolean }[]): Section[] {
   if (!slug) {
     return [
       { href: '/', name: 'Projects', icon: LayoutGrid },
@@ -27,6 +27,7 @@ export function sectionsOf(slug: string | undefined): Section[] {
     { href: `${base}/deployments`, name: 'Deployments', icon: Layers },
     { href: `${base}/logs`, name: 'Logs', icon: ScrollText },
     { href: `${base}/metrics`, name: 'Metrics', icon: ChartLine },
+    ...(projects.some((p) => p.slug === slug && p.keepsFiles) ? [{ href: `${base}/database`, name: 'Database', icon: Database }] : []),
     { href: `${base}/settings`, name: 'Settings', icon: Settings },
   ];
 }

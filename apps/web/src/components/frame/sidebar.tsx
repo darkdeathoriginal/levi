@@ -44,7 +44,7 @@ export function Sidebar({ projects, email, theme, startSmall }: Props) {
       </div>
       <Switcher projects={projects} small={small} />
       <nav aria-label={slug ? `Project ${slug}` : 'All projects'} className="grid gap-0.5">
-        {sectionsOf(slug).map((section) => {
+        {sectionsOf(slug, projects).map((section) => {
           const { href, name, icon: Icon } = section;
           const current = isCurrent(section, path);
           return (

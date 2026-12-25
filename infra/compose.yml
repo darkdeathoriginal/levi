@@ -79,7 +79,7 @@ services:
       interval: 2s
       retries: 90
 
-  # The dashboard. It only talks to the database: the worker does everything that needs Docker.
+  # The dashboard. It has no access to Docker: it writes to the database what the worker should do.
   web:
     build:
       context: ..
@@ -98,6 +98,7 @@ services:
       LEVI_APPS_DOMAIN: ${LEVI_APPS_DOMAIN:-localhost}
       LEVI_LOGS_URL: http://logs:9428
       LEVI_METRICS_URL: http://metrics:8428
+      LEVI_WORKER_URL: http://worker:3001 # only for looking into the databases of apps
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
     secrets: [master_key]

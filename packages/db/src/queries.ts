@@ -176,6 +176,11 @@ export async function rollbackTarget(db: Db, live: Deployment): Promise<Deployme
   return target;
 }
 
+export async function findProjectById(db: Db, id: string): Promise<Project | undefined> {
+  const [project] = await db.select().from(projects).where(and(eq(projects.id, id), isNull(projects.deletedAt)));
+  return project;
+}
+
 export async function findProject(db: Db, slug: string): Promise<Project | undefined> {
   const [project] = await db
     .select()
