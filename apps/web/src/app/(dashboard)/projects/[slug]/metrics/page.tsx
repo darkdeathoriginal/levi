@@ -51,7 +51,7 @@ export default async function MetricsPage({ params, searchParams }: Props) {
           <MetricTiles {...data.totals} />
           <MetricCharts data={data} range={range} />
           <p className="text-[13px] text-muted">
-            Measured every 15 seconds. Response times come from groups of similar requests, so they are close, not exact.
+            Measured every 15 seconds. Response times come from groups of similar requests, so they are close, not exact. Connections that stay open, like WebSockets, are left out of them.
           </p>
         </>
       )}

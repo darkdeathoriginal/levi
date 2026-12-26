@@ -87,9 +87,14 @@ traefik_service_requests_total{code="200",method="GET",protocol="http",service="
 traefik_service_request_duration_seconds_bucket{code="200",method="GET",protocol="http",service="app-abc12345@file",le="0.1"} 4
 traefik_service_request_duration_seconds_bucket{code="502",method="GET",protocol="http",service="app-abc12345@file",le="0.1"} 1
 traefik_service_request_duration_seconds_bucket{code="200",method="GET",protocol="http",service="app-abc12345@file",le="+Inf"} 1e+01
+traefik_service_requests_total{code="0",method="GET",protocol="websocket",service="app-abc12345@file"} 3
+traefik_service_request_duration_seconds_bucket{code="0",method="GET",protocol="websocket",service="app-abc12345@file",le="0.1"} 0
+traefik_service_request_duration_seconds_bucket{code="0",method="GET",protocol="websocket",service="app-abc12345@file",le="+Inf"} 3
+traefik_service_request_duration_seconds_bucket{code="200",method="GET",protocol="sse",service="app-abc12345@file",le="+Inf"} 2
 go_goroutines 12`);
   expect([...metrics.keys()]).toEqual(['abc12345']);
-  expect(Object.fromEntries(metrics.get('abc12345')!.requests)).toEqual({ '2xx': 7, '5xx': 1 });
+  expect(Object.fromEntries(metrics.get('abc12345')!.requests)).toEqual({ '0xx': 3, '2xx': 7, '5xx': 1 });
+  // Connections that stay open are requests, but say nothing about how fast the app answers.
   expect(Object.fromEntries(metrics.get('abc12345')!.buckets)).toEqual({ '0.1': 5, '+Inf': 10 });
 });
 

@@ -105,6 +105,18 @@ it('still gives the figures of one project, and of one deployment', async () => 
   await expect(store.project({ project: '' }, '1h')).rejects.toThrow('Not an id');
 });
 
+it('is not confused when WebSockets are no longer counted in the response times', async () => {
+  const labels = { project: 'game', deployment: 'ccccccc1', target: 'production' };
+  // Five fast requests and one long connection, all before the last hour. Halfway, a new version of Levi leaves the connection out.
+  const before = ['0.1', '10', '+Inf'].map((le) => readings('levi_request_seconds_bucket', { ...labels, le }, () => (le === '+Inf' ? 6 : 5), 0, 2_000));
+  const after = ['0.1', '10', '+Inf'].map((le) => readings('levi_request_seconds_bucket', { ...labels, le, protocol: 'http' }, () => 5, 2_015, 3_900));
+  await fetch(`${url}/api/v1/import/prometheus`, { method: 'POST', body: [...before, ...after, readings('levi_memory_bytes', labels, () => MB)].join('') });
+  await fetch(`${url}/internal/force_flush`, { method: 'POST' });
+  for (let i = 0; i < 100 && !(await store.everything('1h')).projects.has('game'); i++) await sleep(200);
+  expect((await store.everything('1h')).projects.get('game')!.p95 ?? 0).toBeLessThanOrEqual(0.1);
+  await store.forget('game');
+});
+
 it('works for every range, and with nothing stored', async () => {
   for (const range of ['24h', '7d', '30d'] as const) near((await store.everything(range)).totals.requests, 65 * 160 + 5 * 120, 0.05);
   await store.forget('busy');

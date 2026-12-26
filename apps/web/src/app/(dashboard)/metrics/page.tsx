@@ -96,7 +96,7 @@ export default async function AllMetricsPage({ searchParams }: { searchParams: P
           )}
           <p className="text-[13px] text-muted">
             Measured every 15 seconds. Processor is the use of one core: 200% means that the apps keep two cores busy. For each project it is the average of the whole time.
-            Response times come from groups of similar requests, so they are close, not exact.
+            Response times come from groups of similar requests, so they are close, not exact. Connections that stay open, like WebSockets, are left out of them.
           </p>
         </>
       )}

@@ -127,7 +127,9 @@ export class Telemetry {
         const add = (name: string, value: number, extra = {}) => samples.push({ name, labels: { ...labels, ...extra }, value });
         const service = traffic.get(deployment);
         for (const [status, count] of service?.requests ?? []) add('levi_requests_total', count, { status });
-        for (const [le, count] of service?.buckets ?? []) add('levi_request_seconds_bucket', count, { le });
+        // The label keeps these apart from older counts, which had WebSockets in them. A counter that goes down
+        // looks like one that began again at zero, and then all its requests would be counted a second time.
+        for (const [le, count] of service?.buckets ?? []) add('levi_request_seconds_bucket', count, { le, protocol: 'http' });
         // It may stop at any moment, which is not worth an error.
         const usage = await this.#containers.usage(id).catch(() => undefined);
         if (!usage) return;
