@@ -73,6 +73,22 @@ from the error output are marked, and **Errors only** shows nothing else. Build 
 
 Logs are kept for 7 days and at most 5 GB, metrics for 30 days. Deleting a project deletes both.
 
+## Analytics
+
+**Analytics** counts the visitors of an app: what they look at, where they come from, their countries and devices, and how
+many are there right now. Turn it on for a project, add the line it shows to the app's HTML, and deploy:
+
+```html
+<script defer src="/_levi/script.js"></script>
+```
+
+The app's own address serves the script, so an app cannot use the paths `/_levi/script.js` and `/_levi/view` itself. It uses
+no cookies and stores no IP addresses. A visitor gets a code that is only the same within one day (in UTC), so someone who
+comes back later counts again. Addresses are kept without what follows "?". Only the live version is counted. Countries are
+only known behind Cloudflare.
+
+Page views are in Levi's database, so they are in its backups, and are kept for 90 days.
+
 ## People
 
 Everyone who may sign in can manage every project. `pnpm levi users` lists them, and `pnpm levi revoke <email>` takes
@@ -95,6 +111,7 @@ Put these in `infra/.env`, then run `pnpm stack:up` again.
 | `LEVI_ALERT_URL` | None | A Slack or Discord webhook for these warnings |
 | `LEVI_LOG_DAYS`, `LEVI_LOG_SPACE` | 7, 5GB | How long app logs are kept, and how much space they may use |
 | `LEVI_METRICS_DAYS` | 30 | How long metrics are kept |
+| `LEVI_ANALYTICS_DAYS` | 90 | How long page views are kept |
 | `LEVI_HTTP_PORT` | 8080 | Local port for the dashboard and the apps |
 | `LEVI_DASHBOARD_URL` | `http://levi.localhost:8080` | Public address of the dashboard |
 | `LEVI_WEBHOOK_URL` | From the dashboard address | Where GitHub sends events, if it differs |

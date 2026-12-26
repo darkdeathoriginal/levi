@@ -1,4 +1,4 @@
-import { type Db, type ServerAlert, updateAlerts } from '@levi/db';
+import { type Db, removeOldVisits, type ServerAlert, updateAlerts } from '@levi/db';
 import { readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { type Builder, clearBuildCache } from './build.ts';
@@ -35,6 +35,7 @@ export class ServerHealth {
 
   async check(): Promise<void> {
     await this.#containers.removeUntagged();
+    await removeOldVisits(this.#db, this.#config.analyticsDays);
     const alerts = [await this.#disk(), await this.#backup()].filter((a) => a !== undefined);
     const { added, solved } = await updateAlerts(this.#db, alerts);
     for (const alert of added) await this.#announce(`Levi: ${alert.message}`);

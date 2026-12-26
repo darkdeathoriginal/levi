@@ -48,6 +48,8 @@ export function loadConfig() {
     healthTimeoutMs: number('LEVI_HEALTH_TIMEOUT_SECONDS', 60) * 1000,
     /** How long a replaced container keeps running so it can finish its open requests. */
     drainMs: number('LEVI_DRAIN_SECONDS', 10) * 1000,
+    /** How long page views are kept. */
+    analyticsDays: number('LEVI_ANALYTICS_DAYS', 90),
     keepImages: number('LEVI_KEEP_IMAGES', 5),
     maxAttempts: 3,
     /** Above the first, Levi clears build caches and warns. Above the second, it does not start builds. */

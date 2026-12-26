@@ -70,16 +70,17 @@ export function BottomBar({ projects }: { projects: SwitcherProject[] }) {
   return (
     <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-20 grid auto-cols-fr grid-flow-col border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden">
       {sectionsOf(slug, projects).map((section) => {
-        const { href, name, icon: Icon } = section;
+        const { href, name, short = name, icon: Icon } = section;
         return (
           <Link
             key={href}
             href={href}
             aria-current={isCurrent(section, path) ? 'page' : undefined}
+            title={short === name ? undefined : name}
             className="flex min-w-0 flex-col items-center gap-0.5 py-2 text-[10px] tracking-tight text-muted min-[375px]:text-[11px] aria-[current]:font-medium aria-[current]:text-ink"
           >
             <Icon aria-hidden className="size-5" />
-            <span className="max-w-full truncate">{name}</span>
+            <span className="max-w-full truncate">{short}</span>
           </Link>
         );
       })}

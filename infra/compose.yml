@@ -68,6 +68,7 @@ services:
       LEVI_DISK_WARN_PERCENT: ${LEVI_DISK_WARN_PERCENT:-85}
       LEVI_DISK_STOP_PERCENT: ${LEVI_DISK_STOP_PERCENT:-95}
       LEVI_ALERT_URL: ${LEVI_ALERT_URL:-}
+      LEVI_ANALYTICS_DAYS: ${LEVI_ANALYTICS_DAYS:-90}
     secrets: [master_key]
     volumes:
       - ${LEVI_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock

@@ -5,6 +5,7 @@ import {
   bigint,
   bigserial,
   boolean,
+  date,
   index,
   integer,
   pgEnum,
@@ -37,6 +38,8 @@ export const projects = pgTable('projects', {
   healthPath: text('health_path').notNull().default('/'),
   memoryMb: integer('memory_mb').notNull().default(512),
   autoPromote: boolean('auto_promote').notNull().default(true),
+  /** Whether visitors of the live version are counted. */
+  analytics: boolean('analytics').notNull().default(false),
   /** What is live. Promote and rollback only move this. */
   productionDeploymentId: text('production_deployment_id').references((): AnyPgColumn => deployments.id, {
     onDelete: 'set null',
@@ -143,6 +146,36 @@ export const domains = pgTable(
   },
   (t) => [index('domains_project').on(t.projectId)],
 );
+
+/** Pages that people looked at. Nothing in here says who they were. */
+export const pageViews = pgTable(
+  'page_views',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    id: text('id').notNull(),
+    at: time('at').notNull().defaultNow(),
+    /** When the page was last known to be open. */
+    seenAt: time('seen_at').notNull().defaultNow(),
+    seconds: integer('seconds').notNull().default(0),
+    /** The same code for the same visitor of one project on one day. */
+    visitor: text('visitor').notNull(),
+    path: text('path').notNull(),
+    source: text('source'),
+    country: text('country'),
+    browser: text('browser').notNull(),
+    system: text('system').notNull(),
+    device: text('device').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.id] }), index('page_views_project').on(t.projectId, t.at), index('page_views_at').on(t.at)],
+);
+
+/** Deleted when the day is over, and left out of backups. From then on, no visitor can be recognised. */
+export const visitorKeys = pgTable('visitor_keys', {
+  day: date('day').primaryKey(),
+  key: text('key').notNull(),
+});
 
 /** What is wrong with the server right now. The worker adds and removes these. */
 export const serverAlerts = pgTable('server_alerts', {

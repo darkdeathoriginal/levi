@@ -12,7 +12,7 @@ file=$backups/levi-$(date -u +%Y%m%d-%H%M%S).dump
 data=${file%.dump}.data
 trap 'rm -rf "$file.part" "$data.part"' EXIT
 
-compose exec -T postgres pg_dump --username levi --format custom levi >"$file.part"
+compose exec -T postgres pg_dump --username levi --format custom --exclude-table-data=visitor_keys levi >"$file.part"
 # Read it back: a dump that was cut off must not count as a backup.
 compose exec -T postgres pg_restore --list <"$file.part" >/dev/null || die "The new backup cannot be read"
 mv "$file.part" "$file"

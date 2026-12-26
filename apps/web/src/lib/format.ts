@@ -10,9 +10,10 @@ export function timeAgo(date: Date): string {
 
 export function duration(from: Date | null, to: Date | null): string | undefined {
   if (!from) return undefined;
-  const seconds = Math.max(0, Math.round(((to ?? new Date()).getTime() - from.getTime()) / 1000));
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return timeSpan(Math.max(0, Math.round(((to ?? new Date()).getTime() - from.getTime()) / 1000)));
 }
+
+export const timeSpan = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`);
 
 const webAddress = (repoUrl: string) => (repoUrl.startsWith('http') ? repoUrl.replace(/\.git$|\/$/g, '') : undefined);
 

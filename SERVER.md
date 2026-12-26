@@ -148,7 +148,7 @@ server that it starts, and not what was moved to swap.
 ## Backups
 
 Every night the database goes to `infra/backups`, and the newest 14 are kept. They contain projects, settings,
-deployments, build logs and encrypted variables, but not the apps: those are built again from Git. What apps printed and
+deployments, build logs, page views and encrypted variables, but not the apps: those are built again from Git. What apps printed and
 their metrics are not in a backup either.
 
 Lasting folders of apps are saved at the same time, each as a `.tar.gz` in a folder next to the database's file. SQLite

@@ -179,7 +179,7 @@ export function Chart({ title, unit = '', span, series, limit, area }: Props) {
       {!empty && width > 0 && (
         <details className="mt-1 text-[13px]">
           <summary className="text-muted">Show as a table</summary>
-          <div className="mt-2 max-h-56 overflow-auto">
+          <div className="mt-2 max-h-56 overflow-auto" tabIndex={0} role="group" aria-label={`${title} as a table`}>
             <table className="w-full text-left tabular-nums">
               <thead className="sticky top-0 bg-panel">
                 <tr>

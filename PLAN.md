@@ -90,6 +90,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 - **Production is a pointer.** `projects.production_deployment_id` decides what is live. Promote and rollback only move the pointer.
 - **Stored data has one user.** An app with lasting folders stops before its next version starts, and comes back if that fails. Only the live version gets the folders.
 - **App files are read in isolation.** The dashboard asks the worker for a page of a SQLite table. The worker reads it in a container without a network that only has the app's folders, opens it read-only and stops after 4 seconds. Nothing is kept.
+- **Visitors stay unknown.** A visitor's code is made from the IP address, the browser and a random key. The key is deleted after the day and is in no backup, so a code cannot be traced back. The dashboard receives page views, because the worker controls Docker and should not be reachable from outside. Traefik lets only two exact paths of it through at the addresses of apps.
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
@@ -110,7 +111,7 @@ Names are cut to the 63-character DNS label limit with a short hash. Previews se
 
 ## Data model
 
-Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `domains` (name, project, since when it leads here, what is wrong), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
+Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `domains` (name, project, since when it leads here, what is wrong), `page_views` and `visitor_keys` (analytics), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
 
 For GitHub: `github_apps` (encrypted keys), `github_events` (which branch or pull request changed), `pull_requests`.
 
@@ -152,6 +153,8 @@ Each phase ends with something you can use.
 
 **Phase 5 (done): logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment, and for all projects together. Retention: 7 days for logs, 30 for metrics, with a disk cap.
 *Done when:* an error thrown in a deployed app is findable in the dashboard within seconds.
+
+**Phase 6 (done): analytics.** Visitors, page views, sources, countries and devices, for each project and for all together, without cookies.
 
 **Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
 

@@ -1,8 +1,10 @@
-import { ChartLine, Database, GitPullRequest, House, Layers, LayoutGrid, type LucideIcon, ScrollText, Settings } from 'lucide-react';
+import { ChartLine, Database, GitPullRequest, House, Layers, LayoutGrid, type LucideIcon, ScrollText, Settings, Users } from 'lucide-react';
 
 export interface Section {
   href: string;
   name: string;
+  /** For the narrow bar on phones, where seven names have to fit. */
+  short?: string;
   icon: LucideIcon;
 }
 
@@ -19,15 +21,17 @@ export function sectionsOf(slug: string | undefined, projects: readonly { slug: 
       { href: '/', name: 'Projects', icon: LayoutGrid },
       { href: '/deployments', name: 'Deployments', icon: Layers },
       { href: '/metrics', name: 'Metrics', icon: ChartLine },
+      { href: '/analytics', name: 'Analytics', icon: Users },
       { href: '/github', name: 'GitHub', icon: GitPullRequest },
     ];
   }
   const base = `/projects/${slug}`;
   return [
     { href: base, name: 'Overview', icon: House },
-    { href: `${base}/deployments`, name: 'Deployments', icon: Layers },
+    { href: `${base}/deployments`, name: 'Deployments', short: 'Deploys', icon: Layers },
     { href: `${base}/logs`, name: 'Logs', icon: ScrollText },
     { href: `${base}/metrics`, name: 'Metrics', icon: ChartLine },
+    { href: `${base}/analytics`, name: 'Analytics', icon: Users },
     ...(projects.some((p) => p.slug === slug && p.keepsFiles) ? [{ href: `${base}/database`, name: 'Database', icon: Database }] : []),
     { href: `${base}/settings`, name: 'Settings', icon: Settings },
   ];

@@ -6,6 +6,7 @@ export * from './domains.ts';
 export * from './github.ts';
 export * from './queries.ts';
 export * from './schema.ts';
+export * from './visits.ts';
 
 export type Db = NodePgDatabase<typeof schema>;
 

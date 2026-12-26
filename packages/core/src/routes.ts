@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type CustomDomain, slugOfHost } from './domains.ts';
 import { branchHost, containerName, deploymentHost, productionHost } from './naming.ts';
 import { wantedDeployments, type DeploymentRef } from './rules.ts';
+import { VISIT_PATH, VISIT_SCRIPT_PATH } from './visits.ts';
 
 export const APP_PORT = 3000;
 
@@ -76,6 +77,13 @@ export function renderRoutes(
       entryPoints: [entryPoint],
       service: 'levi-dashboard',
       priority: 10_000,
+    },
+    // At the address of every app, so that a browser sees it as a part of the app. Only these two paths lead there.
+    'levi-visits': {
+      rule: `Path(\`${VISIT_SCRIPT_PATH}\`) || Path(\`${VISIT_PATH}\`)`,
+      entryPoints: [entryPoint],
+      service: 'levi-dashboard',
+      priority: 9_500,
     },
     'levi-metrics': { rule: `Host(\`${metricsHost}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: 'prometheus@internal' },
   };

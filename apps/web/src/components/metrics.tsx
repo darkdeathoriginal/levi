@@ -15,10 +15,16 @@ export const show = {
   megabytes: (bytes: number) => Math.round(bytes / MB).toLocaleString('en'),
 };
 
-export function RangeLinks({ range, link }: { range: Range; link: (range: string) => string }) {
+interface RangeLinksProps {
+  range: string;
+  ranges?: Record<string, { label: string }>;
+  link: (range: string) => string;
+}
+
+export function RangeLinks({ range, ranges = RANGES, link }: RangeLinksProps) {
   return (
     <nav aria-label="Time range" className="flex flex-wrap gap-1">
-      {Object.entries(RANGES).map(([key, { label }]) => (
+      {Object.entries(ranges).map(([key, { label }]) => (
         <Link
           key={key}
           href={link(key)}
@@ -32,7 +38,7 @@ export function RangeLinks({ range, link }: { range: Range; link: (range: string
   );
 }
 
-function Tile({ label, value, unit }: { label: string; value: string | null; unit?: string }) {
+export function Tile({ label, value, unit }: { label: string; value: string | null; unit?: string }) {
   return (
     <div className="panel p-4">
       <dt className="text-sm text-muted">{label}</dt>

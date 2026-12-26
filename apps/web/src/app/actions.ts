@@ -17,6 +17,7 @@ import {
   removeGithubApp,
   requestProjectDeletion,
   requestPromotion,
+  setAnalytics,
   setAutoPromote,
   setEnvVar,
   updateProject,
@@ -220,6 +221,10 @@ export async function addDomainAction(slug: string, _: FormState, form: FormData
 
 export async function removeDomainAction(slug: string, host: string): Promise<FormState> {
   return finish(await attempt(async () => removeDomain(server().db, (await projectBy(slug)).id, host)));
+}
+
+export async function setAnalyticsAction(slug: string, on: boolean): Promise<FormState> {
+  return finish(await attempt(async () => setAnalytics(server().db, (await projectBy(slug)).id, on)));
 }
 
 export async function deleteProjectAction(slug: string, _: FormState, form: FormData): Promise<FormState> {

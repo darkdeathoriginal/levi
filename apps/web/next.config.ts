@@ -9,6 +9,8 @@ export default {
   typescript: { ignoreBuildErrors: true },
   poweredByHeader: false,
   devIndicators: false,
+  // Folders that start with "_" are private to Next, so these addresses need another place in here.
+  rewrites: async () => [{ source: '/_levi/:file', destination: '/api/visits/:file' }],
   headers: async () => [
     {
       source: '/(.*)',
