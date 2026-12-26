@@ -186,9 +186,41 @@ it('draws traffic, errors, response times, processor and memory', async () => {
   await page.getByRole('link', { name: 'Last 7 days' }).and(page.locator('[aria-current=page]')).waitFor();
 });
 
+it('shows all projects together, and what each of them adds', async () => {
+  await newProject('telemetry-idle');
+  await page.goto(stack.dashboardUrl);
+  await page.getByRole('navigation', { name: 'All projects' }).getByRole('link', { name: 'Metrics' }).click();
+  await page.getByRole('heading', { name: 'By project' }).waitFor();
+  const cells = async (name: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) }).getByRole('cell').allInnerTexts();
+  const [requests, errors, p95, cpu, memory] = await cells(slug);
+  expect(Number(requests!.replace(/\D/g, ''))).toBeGreaterThan(190);
+  expect(Number((await tile('Requests').innerText()).replace(/\D/g, ''))).toBeGreaterThanOrEqual(Number(requests!.replace(/\D/g, '')));
+  expect(errors).toMatch(/^(<0\.1|\d+(\.\d)?)%$/);
+  expect(p95).toMatch(/^\d+ ms$/);
+  expect(cpu).toMatch(/^(<0\.1|\d+(\.\d)?)%$/);
+  expect(memory).toMatch(/^\d+ MB$/);
+  expect(await cells(`${PREFIX}telemetry-idle`)).toEqual(['0', '–', '–', '–', '–']);
+  for (const name of ['Requests per minute', 'Server errors', 'Response time', 'Processor', 'Memory']) {
+    expect(await page.getByRole('region', { name }).getByRole('img').getAttribute('aria-label'), name).toContain('highest value');
+  }
+
+  await page.getByRole('link', { name: 'Last 24 hours' }).click();
+  await page.waitForURL(/range=24h/);
+  await page.getByRole('columnheader', { name: 'Memory now' }).getByRole('link').click();
+  await page.locator('th[aria-sort=descending]').filter({ hasText: 'Memory now' }).waitFor();
+  expect(page.url()).toContain('range=24h');
+  await page.getByRole('rowheader', { name: slug, exact: true }).getByRole('link').click();
+  await page.waitForURL(`${projectUrl}/metrics?range=24h`);
+
+  const strangers = await (await browser.newContext()).newPage();
+  await strangers.goto(`${stack.dashboardUrl}/metrics`);
+  expect(new URL(strangers.url()).pathname).toBe('/login');
+  await strangers.context().close();
+});
+
 it('fits on a phone', async () => {
   await page.setViewportSize({ width: 375, height: 700 });
-  for (const url of [`${projectUrl}/logs`, `${projectUrl}/metrics`]) {
+  for (const url of [`${projectUrl}/logs`, `${projectUrl}/metrics`, `${stack.dashboardUrl}/metrics`]) {
     await page.goto(url);
     await page.waitForTimeout(500);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -150,7 +150,7 @@ Each phase ends with something you can use.
 **Phase 4 (built, still to be run on a real server): the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.
 *Done when:* a push reaches a real HTTPS URL, the server survives a reboot, and a backup has been restored successfully once.
 
-**Phase 5 (done): logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment. Retention: 7 days for logs, 30 for metrics, with a disk cap.
+**Phase 5 (done): logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment, and for all projects together. Retention: 7 days for logs, 30 for metrics, with a disk cap.
 *Done when:* an error thrown in a deployed app is findable in the dashboard within seconds.
 
 **Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).

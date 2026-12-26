@@ -263,7 +263,7 @@ it('shows why a build failed, and leaves production alone', async () => {
 
 it('fits on a phone', async () => {
   await page.setViewportSize({ width: 375, height: 700 });
-  for (const path of ['', '/deployments', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
+  for (const path of ['', '/deployments', '/metrics', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
     const url = stack.dashboardUrl + path;
     await page.goto(url);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -334,7 +334,7 @@ it('has no accessibility problems that can be found by a program', async () => {
   const axe = await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-    for (const path of ['', '/deployments', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
+    for (const path of ['', '/deployments', '/metrics', '/new', '/github', ...['', '/deployments', `/deployments/${firstId}`, '/logs', '/metrics', '/settings'].map((p) => `/projects/${slug}${p}`)]) {
       await page.goto(stack.dashboardUrl + path);
       await contentShown();
       await page.evaluate(axe);

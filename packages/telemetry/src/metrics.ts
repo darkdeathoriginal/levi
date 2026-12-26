@@ -43,6 +43,16 @@ export interface ProjectMetrics {
   memory: MetricPoint[];
 }
 
+/** What one project adds to the figures of all of them. */
+export interface ProjectShare {
+  requests: number;
+  errorPercent: number | null;
+  p95: number | null;
+  /** Percent of one processor core, on average over the whole time. */
+  cpu: number | null;
+  memory: number | null;
+}
+
 const TIMEOUT_MS = 15_000;
 /** Samples come every 15 seconds. A rate needs a few of them. */
 const MIN_WINDOW = 60;
@@ -54,15 +64,16 @@ export const toPrometheusText = (samples: Sample[]): string =>
     .map(({ name, labels, value }) => `${name}{${Object.entries(labels).map(([k, v]) => `${k}="${escape(v)}"`).join(',')}} ${value}\n`)
     .join('');
 
-function selector({ project, deployment }: MetricScope, extra = ''): string {
+/** Without a project: the production of all of them. */
+function selector({ project, deployment }: Partial<MetricScope>, extra = ''): string {
   for (const value of [project, deployment]) if (value !== undefined && !/^[a-z0-9-]{1,64}$/.test(value)) throw new Error('Not an id');
-  return `{project="${project}",${deployment ? `deployment="${deployment}"` : 'target="production"'}${extra}}`;
+  return `{${project ? `project="${project}",` : ''}${deployment ? `deployment="${deployment}"` : 'target="production"'}${extra}}`;
 }
 
 /** Percent of the requests that were answered with 500 or above. Nothing if there were no requests. */
-const errorShare = (scope: MetricScope, window: string) =>
+const errorShare = (scope: Partial<MetricScope>, window: string) =>
   `100 * (sum(increase(levi_requests_total${selector(scope, ',status="5xx"')}${window})) default 0) / (sum(increase(levi_requests_total${selector(scope)}${window})) > 0)`;
-const quantile = (scope: MetricScope, q: number, window: string) =>
+const quantile = (scope: Partial<MetricScope>, q: number, window: string) =>
   `histogram_quantile(${q}, sum(increase(levi_request_seconds_bucket${selector(scope)}${window})) by (le))`;
 
 /** VictoriaMetrics. */
@@ -102,17 +113,28 @@ export class MetricStore {
     return points;
   }
 
-  async #now(query: string, time: number): Promise<number | null> {
+  async #results(query: string, time: number): Promise<{ labels: Record<string, string>; value: number }[]> {
     const options = { query, time: String(time), latency_offset: '1s' };
     const { data } = JSON.parse(await this.#post('/api/v1/query', new URLSearchParams(options))) as {
-      data: { result: { value: [number, string] }[] };
+      data: { result: { metric: Record<string, string>; value: [number, string] }[] };
     };
-    const value = Number(data.result[0]?.value[1] ?? Number.NaN);
-    return Number.isFinite(value) ? value : null;
+    return data.result.map((r) => ({ labels: r.metric, value: Number(r.value[1]) })).filter((r) => Number.isFinite(r.value));
+  }
+
+  async #now(query: string, time: number): Promise<number | null> {
+    return (await this.#results(query, time))[0]?.value ?? null;
+  }
+
+  async #byProject(query: string, time: number): Promise<Map<string, number>> {
+    return new Map((await this.#results(query, time)).map(({ labels, value }) => [labels.project!, value]));
   }
 
   /** The figures of a whole period, up to now. */
-  async totals(scope: MetricScope, seconds: number): Promise<MetricTotals> {
+  totals(scope: MetricScope, seconds: number): Promise<MetricTotals> {
+    return this.#totals(scope, seconds);
+  }
+
+  async #totals(scope: Partial<MetricScope>, seconds: number): Promise<MetricTotals> {
     const now = Math.floor(Date.now() / 1000);
     const whole = `[${seconds}s]`;
     const all = selector(scope);
@@ -120,13 +142,54 @@ export class MetricStore {
       this.#now(`sum(increase(levi_requests_total${all}${whole}))`, now),
       this.#now(errorShare(scope, whole), now),
       this.#now(quantile(scope, 0.95, whole), now),
-      this.#now(`max(levi_memory_bytes${all})`, now),
-      this.#now(`max(last_over_time(levi_memory_limit_bytes${all}${whole}))`, now),
+      this.#now(`sum(max(levi_memory_bytes${all}) by (project))`, now),
+      this.#now(`sum(max(last_over_time(levi_memory_limit_bytes${all}${whole})) by (project))`, now),
     ]);
     return { requests: Math.round(requests ?? 0), errorPercent, p95, memory, memoryLimit };
   }
 
-  async project(scope: MetricScope, range: Range): Promise<ProjectMetrics> {
+  project(scope: MetricScope, range: Range): Promise<ProjectMetrics> {
+    // The highest value, because that is what comes near the limit.
+    return this.#figures(scope, range, 'max_over_time');
+  }
+
+  /** The production of all projects together. */
+  async everything(range: Range): Promise<ProjectMetrics & { projects: Map<string, ProjectShare> }> {
+    // Each app has its highest value at another moment, so adding those would show memory that was never in use.
+    const [figures, projects] = await Promise.all([this.#figures({}, range, 'avg_over_time'), this.#shares(RANGES[range].seconds)]);
+    return { ...figures, projects };
+  }
+
+  async #shares(seconds: number): Promise<Map<string, ProjectShare>> {
+    const now = Math.floor(Date.now() / 1000);
+    const whole = `[${seconds}s]`;
+    const all = selector({});
+    const [requests, failed, p95, cpu, memory] = await Promise.all([
+      this.#byProject(`sum(increase(levi_requests_total${all}${whole})) by (project)`, now),
+      this.#byProject(`sum(increase(levi_requests_total${selector({}, ',status="5xx"')}${whole})) by (project)`, now),
+      this.#byProject(`histogram_quantile(0.95, sum(increase(levi_request_seconds_bucket${all}${whole})) by (project, le))`, now),
+      this.#byProject(`sum(increase(levi_cpu_seconds_total${all}${whole})) by (project) / ${seconds} * 100`, now),
+      this.#byProject(`max(levi_memory_bytes${all}) by (project)`, now),
+    ]);
+    const ids = new Set([requests, p95, cpu, memory].flatMap((m) => [...m.keys()]));
+    return new Map(
+      [...ids].map((id) => {
+        const count = requests.get(id) ?? 0;
+        return [
+          id,
+          {
+            requests: Math.round(count),
+            errorPercent: count > 0 ? ((failed.get(id) ?? 0) / count) * 100 : null,
+            p95: p95.get(id) ?? null,
+            cpu: cpu.get(id) ?? null,
+            memory: memory.get(id) ?? null,
+          },
+        ];
+      }),
+    );
+  }
+
+  async #figures(scope: Partial<MetricScope>, range: Range, memoryOver: 'max_over_time' | 'avg_over_time'): Promise<ProjectMetrics> {
     const { seconds, step } = RANGES[range];
     const now = Math.floor(Date.now() / 1000);
     const end = Math.floor(now / step) * step;
@@ -136,14 +199,14 @@ export class MetricStore {
     const series = (query: string) => this.#range(query, start, end, step);
 
     const [totals, requests, errors, p50, p95, cpu, memory] = await Promise.all([
-      this.totals(scope, seconds),
+      this.#totals(scope, seconds),
       series(`(sum(rate(levi_requests_total${all}${window})) default 0) * 60`),
       series(errorShare(scope, window)),
       series(quantile(scope, 0.5, window)),
       series(quantile(scope, 0.95, window)),
       // During a switch two versions run at once. Showing the busier one is closer to the truth than adding them.
-      series(`max(sum(rate(levi_cpu_seconds_total${all}${window})) by (deployment)) * 100`),
-      series(`max(max_over_time(levi_memory_bytes${all}${window}))`),
+      series(`sum(max(sum(rate(levi_cpu_seconds_total${all}${window})) by (project, deployment)) by (project)) * 100`),
+      series(`sum(max(${memoryOver}(levi_memory_bytes${all}${window})) by (project))`),
     ]);
     return { totals, requests, errors, p50, p95, cpu, memory };
   }

@@ -18,6 +18,7 @@ export function sectionsOf(slug: string | undefined, projects: readonly { slug: 
     return [
       { href: '/', name: 'Projects', icon: LayoutGrid },
       { href: '/deployments', name: 'Deployments', icon: Layers },
+      { href: '/metrics', name: 'Metrics', icon: ChartLine },
       { href: '/github', name: 'GitHub', icon: GitPullRequest },
     ];
   }
