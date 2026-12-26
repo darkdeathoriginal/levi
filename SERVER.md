@@ -132,6 +132,7 @@ on the server; `levi data delete <volume>` removes it for good.
 | `levi server-logs worker` | Follows the log of Levi itself |
 | `levi data` | Shows the lasting folders of apps, copies files in, and deletes old ones |
 | `levi backup` | Backs up now |
+| `levi offsite` | Copies backups to Google Drive, and brings them back |
 | `levi restore <file>` | Goes back to a backup |
 | `levi update` | Backs up, then installs the newest version |
 
@@ -159,8 +160,45 @@ it takes no extra space. To go back to one:
 levi data import my-app data infra/backups/levi-20270101-030000.data/my-app.1a2b3c4d/data.tar.gz
 ```
 
-These files are on the same disk as everything else. To keep copies elsewhere, create an executable
-`infra/after-backup.sh`. It gets the path of each new backup, and then the folder with the data of apps if there is any. With [rclone](https://rclone.org), for example:
+These files are on the same disk as everything else, so also keep copies somewhere else.
+
+### Copies in Google Drive
+
+`levi offsite setup` connects a Google account. From then on, every nightly backup is also copied to the folder
+`levi-backups` in its Drive. The copies are encrypted before they leave the server, and Levi can only see the files that
+it made there itself. It keeps one for each of the last 14 days, 8 weeks and 6 months. Files that did not change take no
+extra space.
+
+First make a key of your own at Google. It is free:
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com) and create a project, such as `levi-backups`.
+2. Search for **Google Drive API** and enable it.
+3. Open **Google Auth Platform** and press **Get started**. Any name will do. Choose **External** as the audience.
+4. Under **Audience**, press **Publish app**. Otherwise Google ends the access after 7 days. If the button is grey, Google
+   first wants the address of a home page and a privacy policy under **Branding**.
+5. Under **Clients**, create a client of the type **Desktop app**. Google then shows a client ID and a client secret.
+
+Then run this on your own computer. Google sends your browser back through the tunnel that `-L` opens:
+
+```sh
+ssh -t -L 53682:127.0.0.1:53682 root@your-server levi offsite setup
+```
+
+It asks for both values, shows a link to open, and makes the first copy.
+
+| Command | Does |
+|---|---|
+| `levi offsite` | Lists the copies |
+| `levi offsite copy` | Copies the newest backup now |
+| `levi offsite get` | Brings the newest copy back to `infra/backups/offsite`. Add an ID from the list for another one |
+
+The copies can only be read with `infra/secrets/master.key`, so keep that file somewhere else too, and not only in the
+same Drive. Do not delete the project at Google: Levi can only see its files with a client of that project.
+
+### Copies in another place
+
+Create an executable `infra/after-backup.sh`. It gets the path of each new backup, and then the folder with the data of
+apps if there is any. With [rclone](https://rclone.org), for example:
 
 ```sh
 #!/bin/sh
@@ -169,12 +207,15 @@ rclone copy "$1" my-storage:levi
 ```
 
 **When the server is lost:** on a new one, clone the repository, put your saved key in `infra/secrets/master.key`, run the
-installer, then `levi restore <file>`. The installer keeps a key that is already there. Levi sees that the images are
-missing and builds the apps again. They start with empty lasting folders: bring those back with `levi data import`. Previews from forks need a new approval.
+installer, then `levi restore <file>`. If the backups are in Google Drive, first run `levi offsite setup` with the same
+client ID, and `levi offsite get`. The installer keeps a key that is already there. Levi sees that the images are missing
+and builds the apps again. They start with empty lasting folders: bring those back with `levi data import`. Previews from
+forks need a new approval.
 
 ## Alerts
 
-The dashboard shows a warning on every page when the disk is 85% full, or when there is no backup from the last 36 hours.
+The dashboard shows a warning on every page when the disk is 85% full, when there is no backup from the last 36 hours, or when none was copied to Google Drive in that
+time.
 At 85% Levi clears build caches first; at 95% it does not start new builds, so that running apps are safe.
 
 To get these as messages too, add the address of a Slack or Discord webhook to `infra/.env` and run

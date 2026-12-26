@@ -24,7 +24,8 @@ if [ "${2:-}" != --yes ]; then
 fi
 
 say "Saving the current state first"
-"$here/backup.sh"
+# Keeps all others, because the one to go back to may be the oldest.
+LEVI_OFFSITE=skip LEVI_KEEP_BACKUPS=1000 "$here/backup.sh"
 
 say "Restoring"
 compose stop web worker

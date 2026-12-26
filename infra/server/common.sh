@@ -3,6 +3,9 @@
 
 infra=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
 backups=$infra/backups
+# How to reach the copies outside this server. Tests use another folder.
+offsite=${LEVI_OFFSITE_DIR:-$infra/secrets/offsite}
+offsite_ready() { [ -s "$offsite/rclone.conf" ]; }
 
 # The kind of server: compose.prod.yml has it to itself, compose.tunnel.yml shares it. install.sh notes it in
 # infra/.env. Tests set LEVI_OVERLAY to use the local stack instead.

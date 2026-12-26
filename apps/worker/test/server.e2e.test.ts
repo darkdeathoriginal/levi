@@ -3,7 +3,7 @@ import { containerName, productionHost } from '@levi/core';
 import { addDomain, allowEmail, findDeployment, listAlerts, listDeployments, listDomains, revokeEmail, setAutoPromote, users } from '@levi/db';
 import { eq } from 'drizzle-orm';
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -71,6 +71,7 @@ afterAll(async () => {
   await db.delete(users).where(eq(users.email, EMAIL));
   await deleteTestProjects();
   for (const f of dumps()) if (!before.has(f)) rmSync(path.join(backups, f));
+  rmSync(path.join(backups, '.offsite'), { force: true });
   rmSync(dir, { recursive: true, force: true });
   await pool.end();
 });
@@ -224,6 +225,11 @@ it('runs the build service only while it is needed', async () => {
 });
 
 it('works behind a tunnel: closed to the outside, and apps know that visitors use HTTPS', async () => {
+  // The last copy off the server is too old.
+  const mark = path.join(backups, '.offsite');
+  mkdirSync(backups, { recursive: true });
+  writeFileSync(mark, '');
+  utimesSync(mark, new Date('2026-01-02'), new Date('2026-01-02'));
   await push(`${PREFIX}tunnel`, 'next16');
   await deployOk(await newProject('tunnel'));
   const ask = async (port: number, name: string, path: string) =>
@@ -243,6 +249,10 @@ it('works behind a tunnel: closed to the outside, and apps know that visitors us
   expect(await ask(18880, 'other.example.test', '/')).toMatch(/ 404$/);
   const ports = await docker('ps', '--filter', 'label=com.docker.compose.project=levi', '--format', '{{.Ports}}');
   expect([...ports.matchAll(/([\d.:[\]]+)->/g)].map((m) => m[1])).toEqual(['127.0.0.1:18880']);
+  // From its log, because the database has no port here.
+  const warnings = async () => (await run('docker', ['logs', 'levi-worker-1'])).stderr;
+  await waitFor('the warning', async () => (await warnings()).includes('off the server since 2026-01-02'));
+  rmSync(mark);
   await normal();
 });
 

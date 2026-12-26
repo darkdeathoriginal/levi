@@ -1,7 +1,7 @@
 // Apps that keep data between deployments.
 import { branchHost, containerName, productionHost, volumeName } from '@levi/core';
 import { createDeployment, findDeployment, findProject, type Project, requestProjectDeletion, requestPromotion, setAutoPromote, setEnvVar } from '@levi/db';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,7 +146,11 @@ it('backs data up while it is in use, and goes back to it', async () => {
   expect(statSync(files[1]!).ino).toBe(statSync(files[0]!).ino);
 
   expect((await ask(host, '/visit')).visits).toBe(4);
+  // The backup that is made first must not push out the one to go back to.
+  process.env.LEVI_KEEP_BACKUPS = '1';
   const imported = await levi('data', 'import', slug, 'data', files[0]!.replaceAll('\\', '/'), '--yes');
+  delete process.env.LEVI_KEEP_BACKUPS;
+  expect(existsSync(files[0]!)).toBe(true);
   expect(imported.code, imported.output).toBe(0);
   await waitFor('the app', async () => (await ask().catch(() => undefined))?.visits === 3);
   expect((await ask(host, '/visit')).visits).toBe(4); // it can write to what was imported
@@ -163,6 +167,47 @@ it('backs data up while it is in use, and goes back to it', async () => {
   const bad = await levi('data', 'import', slug, 'data', 'package.json', '--yes');
   expect(bad.output).toContain('is not a .tar.gz file');
   expect((await ask()).events[0]).toBe('from another server');
+});
+
+it('copies backups to another place, encrypted, and brings them back', async () => {
+  // A folder instead of Google Drive.
+  const settings = mkdtempSync(path.join(tmpdir(), 'levi-'));
+  const drive = path.join(settings, 'drive');
+  mkdirSync(drive);
+  const reach = (folder: string) => writeFileSync(path.join(settings, 'rclone.conf'), `[offsite]\ntype = alias\nremote = ${folder}\n`);
+  reach('/settings/drive');
+  process.env.LEVI_OFFSITE_DIR = settings;
+  try {
+    const made = await levi('backup');
+    expect(made.code, made.output).toBe(0);
+    const dump = saved().filter((f) => f.endsWith('.dump')).at(-1)!;
+    expect(made.output).toContain(`Copied ${dump} off the server`);
+    expect((await levi('offsite')).output).toContain('1 snapshots');
+
+    const files = readdirSync(drive, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+    expect(files.map((f) => f.name).join()).not.toMatch(/dump|tar/);
+    for (const f of files) {
+      const bytes = readFileSync(path.join(f.parentPath, f.name));
+      for (const plain of ['PGDMP', slug]) expect(bytes.includes(plain)).toBe(false);
+    }
+
+    const mine = [dump, path.join(dump.replace('.dump', '.data'), `${slug}.${project.id.slice(0, 8)}`, 'data.tar.gz')];
+    const original = mine.map((f) => readFileSync(path.join(backups, f)));
+    const back = await levi('offsite', 'get');
+    expect(back.code, back.output).toBe(0);
+    expect(mine.map((f) => readFileSync(path.join(backups, 'offsite', f)))).toEqual(original);
+
+    // The other place cannot be reached: the backup here still counts, but it does not look like a success.
+    reach('nowhere:');
+    const count = saved().length;
+    const alone = await levi('backup');
+    expect(alone.code).not.toBe(0);
+    expect(alone.output).toContain('could not be copied off it');
+    expect(saved().length).toBe(count + 2);
+  } finally {
+    delete process.env.LEVI_OFFSITE_DIR;
+    rmSync(settings, { recursive: true, force: true });
+  }
 });
 
 it('keeps the data of a deleted project until someone deletes that too', async () => {

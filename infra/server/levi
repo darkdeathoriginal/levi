@@ -7,7 +7,7 @@ here=$(dirname "$(readlink -f "$0")")
 
 command=${1:-help}
 case $command in
-  backup | data | restore | update)
+  backup | data | offsite | restore | update)
     shift
     exec "$here/$command.sh" "$@"
     ;;
@@ -16,6 +16,11 @@ case $command in
     df -h / | tail -1 | awk '{ print "\nDisk: " $5 " used, " $4 " free" }'
     newest=$(find "$backups" -maxdepth 1 -name '*.dump' 2>/dev/null | sort | tail -1)
     echo "Newest backup: ${newest:-none}"
+    if offsite_ready; then
+      echo "Newest copy off this server: $(date -r "$backups/.offsite" 2>/dev/null || echo none)"
+    else
+      echo "No copies off this server. \"levi offsite setup\" changes that"
+    fi
     ;;
   server-logs)
     compose logs --tail 100 --follow "${@:2}"
@@ -32,6 +37,10 @@ On this server also:
   data import <project> <folder> <source>
                         replace one with a folder of this server, or with a backup of it
   data delete <volume>  delete one that no app uses any more
+  offsite               list the copies of backups in Google Drive
+  offsite setup         connect Google Drive
+  offsite copy          copy the newest backup now
+  offsite get [copy]    bring one back, the newest if you name none
   restore <file>        go back to a backup
   update                install the newest version of Levi
 HELP

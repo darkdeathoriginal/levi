@@ -46,7 +46,8 @@ case $command in
     fi
 
     say "Backing up"
-    "$here/backup.sh"
+    # Keeps all others, because the one to go back to may be the oldest.
+    LEVI_OFFSITE=skip LEVI_KEEP_BACKUPS=1000 "$here/backup.sh"
 
     say "Copying"
     # Otherwise the worker would start the app again in the middle.

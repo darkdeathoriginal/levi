@@ -48,4 +48,9 @@ fi
 find "$backups" -maxdepth 1 -name 'levi-*.dump' -printf '%f\n' | sort -r | tail -n "+$((${LEVI_KEEP_BACKUPS:-14} + 1))" |
   while read -r old; do rm -rf "${backups:?}/$old" "${backups:?}/${old%.dump}.data"; done
 
+# Not before an update or a restore: those should not depend on another company's service.
+if offsite_ready && [ "${LEVI_OFFSITE:-}" != skip ]; then
+  "$here/offsite.sh" copy || die "The backup is saved on this server, but could not be copied off it"
+fi
+
 [ -z "$failed" ] || die "The database is saved, but not the data of:$failed"

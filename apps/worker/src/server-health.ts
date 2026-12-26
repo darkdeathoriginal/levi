@@ -36,7 +36,7 @@ export class ServerHealth {
   async check(): Promise<void> {
     await this.#containers.removeUntagged();
     await removeOldVisits(this.#db, this.#config.analyticsDays);
-    const alerts = [await this.#disk(), await this.#backup()].filter((a) => a !== undefined);
+    const alerts = [await this.#disk(), await this.#backup(), await this.#offsite()].filter((a) => a !== undefined);
     const { added, solved } = await updateAlerts(this.#db, alerts);
     for (const alert of added) await this.#announce(`Levi: ${alert.message}`);
     for (const alert of solved) await this.#announce(`Levi: solved. It was: ${alert.message}`);
@@ -66,6 +66,15 @@ export class ServerHealth {
     if (Date.now() - newest < MAX_BACKUP_AGE) return undefined;
     const last = newest ? `The last one is from ${new Date(newest).toISOString().slice(0, 10)}.` : 'There is none yet.';
     return { id: 'backup', message: `The nightly database backup is missing. ${last} Run "levi backup" on the server to see why.` };
+  }
+
+  /** The server marks each copy that worked. Without a mark, nobody asked for copies. */
+  async #offsite(): Promise<ServerAlert | undefined> {
+    const { backupDir } = this.#config;
+    const mark = backupDir && (await stat(path.join(backupDir, '.offsite')).catch(() => undefined));
+    if (!mark || Date.now() - mark.mtimeMs < MAX_BACKUP_AGE) return undefined;
+    const last = mark.mtime.toISOString().slice(0, 10);
+    return { id: 'offsite', message: `Backups have not been copied off the server since ${last}. Run "levi offsite copy" on the server to see why.` };
   }
 
   async #announce(message: string): Promise<void> {

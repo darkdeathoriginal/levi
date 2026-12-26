@@ -229,5 +229,6 @@ cat <<DONE
 Keep a copy of this file somewhere else. Without it, a backup cannot be used:
   $key
 
-The backups in $backups are on this server only. To copy them elsewhere, see the README.
+The backups in $backups are on this server only. "levi offsite setup" copies them to Google Drive
+every night. SERVER.md explains how.
 DONE

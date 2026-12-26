@@ -8,7 +8,7 @@ here=$(dirname "$(readlink -f "$0")")
 cd "$infra/.."
 [ -z "$(git status --porcelain)" ] || die "There are changes in $(pwd). Commit or undo them first"
 say "Backing up"
-"$here/backup.sh"
+LEVI_OFFSITE=skip "$here/backup.sh"
 say "Getting the new version"
 git pull --ff-only
 # From a new process, because this script may just have been replaced.
