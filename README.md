@@ -12,6 +12,17 @@ see [SERVER.md](SERVER.md). How it works inside, and what could come next, is in
 > for one person or one team, not for running the code of strangers. [SECURITY.md](SECURITY.md) says what is protected and
 > what is not.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/project-dark.png">
+  <img alt="A project in the dashboard: its address, the live version, figures of the last 24 hours and recent deployments" src="docs/screenshots/project-light.png">
+</picture>
+
+| Metrics | Analytics | Logs |
+|---|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/metrics-dark.png"><img alt="Graphs of requests, server errors, response time and processor for all projects" src="docs/screenshots/metrics-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/analytics-dark.png"><img alt="Visitors and page views of the last 7 days, with the most visited pages and where people came from" src="docs/screenshots/analytics-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/logs-dark.png"><img alt="What an app prints, live, with errors marked in red" src="docs/screenshots/logs-light.png"></picture> |
+
+The projects and figures in these pictures are made up.
+
 ## Start
 
 You need Docker, Node 22.18 or newer, and pnpm.
