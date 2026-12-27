@@ -272,6 +272,8 @@ it('warns when the disk is nearly full, stops builds, and says when it is solved
   await up(['infra/compose.dev.yml'], { LEVI_ALERT_URL });
   await waitFor('the all-clear', async () => (await sent()).includes('solved'));
   expect(await listAlerts(db)).toEqual([]);
-  expect((await sent()).split('\n').length).toBe(2);
+  // The warning, the build that it stopped, and the all-clear.
+  expect((await sent()).split('\n').length).toBe(3);
+  expect(await sent()).toContain(`a new version of ${PREFIX}server failed`);
   expect(await docker('logs', 'levi-worker-1')).not.toContain('secret-path');
 });

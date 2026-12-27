@@ -163,6 +163,13 @@ describe('routes', () => {
     expect(http.routers['host-shop--git--main-apps-test'].middlewares).toEqual(['noindex']);
   });
 
+  it('has an entrance to each live version for the worker only, which does not count as traffic', () => {
+    const { http } = JSON.parse(renderRoutes([shop, { ...shop, slug: 'new', productionDeploymentId: null }], options).content);
+    const health = Object.keys(http.routers).filter((r) => r.startsWith('health-'));
+    expect(health).toEqual(['health-d1']);
+    expect(http.routers['health-d1']).toMatchObject({ entryPoints: ['probe'], service: 'health-d1' });
+  });
+
   it('has a revision that depends only on the routes', () => {
     const first = renderRoutes([shop], options);
     expect(renderRoutes([structuredClone(shop)], options)).toEqual(first);

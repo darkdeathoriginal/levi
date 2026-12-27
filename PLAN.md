@@ -91,6 +91,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 - **Stored data has one user.** An app with lasting folders stops before its next version starts, and comes back if that fails. Only the live version gets the folders.
 - **App files are read in isolation.** The dashboard asks the worker for a page of a SQLite table. The worker reads it in a container without a network that only has the app's folders, opens it read-only and stops after 4 seconds. Nothing is kept.
 - **Visitors stay unknown.** A visitor's code is made from the IP address, the browser and a random key. The key is deleted after the day and is in no backup, so a code cannot be traced back. The dashboard receives page views, because the worker controls Docker and should not be reachable from outside. Traefik lets only two exact paths of it through at the addresses of apps.
+- **Checks are not visitors.** The worker asks each live app once a minute whether it is well. It uses an entrance of Traefik that only Docker's networks reach, with a service of its own, so these requests are not in the metrics.
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
@@ -155,6 +156,8 @@ Each phase ends with something you can use.
 *Done when:* an error thrown in a deployed app is findable in the dashboard within seconds.
 
 **Phase 6 (done): analytics.** Visitors, page views, sources, countries and devices, for each project and for all together, without cookies.
+
+**After that (done):** copies of the backups in Google Drive, and alerts for failed versions and for apps that are down or keep crashing.
 
 **Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
 

@@ -1,5 +1,5 @@
 import { containerName, type DeploymentState, deploymentHost, imageTag, usesStorage } from '@levi/core';
-import { type Db, type Deployment, findLiveHost, type Project, readEnvSnapshot, transition, updateDeployment } from '@levi/db';
+import { type Db, type Deployment, failedBefore, findLiveHost, type Project, readEnvSnapshot, transition, updateDeployment } from '@levi/db';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { BuildLog } from './build-log.ts';
@@ -8,6 +8,7 @@ import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
 import type { Control } from './control.ts';
 import type { GithubSync } from './github.ts';
+import type { Notifier } from './notifier.ts';
 import { diskUsedPercent } from './server-health.ts';
 
 export interface DeployContext {
@@ -17,13 +18,26 @@ export interface DeployContext {
   control: Control;
   github: GithubSync;
   builder: Builder;
+  notifier: Notifier;
   /** Aborted when the worker shuts down. */
   signal: AbortSignal;
 }
 
+const pageOf = (config: Config, project: Project, deployment: Deployment) =>
+  `${config.dashboardUrl}/projects/${project.slug}/deployments/${deployment.id}`;
+
+/** Previews are left out: their pull request shows it. */
+export function announceFailure(notifier: Notifier, config: Config, project: Project, deployment: Deployment, error: string): void {
+  if (deployment.target !== 'production') return;
+  // Only the first line: the others are from the app, and could hold secrets.
+  const reason = error.split('\n')[0]!.slice(0, 300);
+  const live = project.productionDeploymentId ? ' The version before keeps running.' : '';
+  notifier.send(`Levi: a new version of ${project.slug} failed. ${reason}.${live} ${pageOf(config, project, deployment)}`);
+}
+
 /** Takes one claimed deployment from checkout to ready or failed. Until it is healthy, nothing live changes. */
 export async function deploy(context: DeployContext, project: Project, deployment: Deployment): Promise<void> {
-  const { config, db, containers, control, github, builder } = context;
+  const { config, db, containers, control, github, builder, notifier } = context;
   const job = new AbortController();
   const signal = AbortSignal.any([context.signal, job.signal]);
   control.inProgress.set(deployment.id, job);
@@ -76,13 +90,16 @@ export async function deploy(context: DeployContext, project: Project, deploymen
     else log.line(`Ready at ${deploymentHost(project.slug, deployment.id, config.domain)}`);
     if (result.promoted) log.line(`Live at ${await findLiveHost(db, project, config.domain)}`);
     console.log(`${project.slug}: ${deployment.id} is ready${result.promoted ? ' and live' : ''}`);
+    if (deployment.target === 'production' && (await failedBefore(db, deployment)))
+      notifier.send(`Levi: ${project.slug} deploys again. ${pageOf(config, project, deployment)}`);
   } catch (error) {
     // On shutdown the state is left as it is; the next start picks the deployment up again.
     if (context.signal.aborted) return;
     const message = (error as Error).message;
     console.error(`${project.slug}: ${deployment.id} failed: ${message.split('\n')[0]}`);
     log.line(job.signal.aborted ? message : `Failed: ${message}`);
-    await transition(db, deployment.id, state, job.signal.aborted ? 'canceled' : 'failed', { error: message.slice(0, 4000) });
+    const changed = await transition(db, deployment.id, state, job.signal.aborted ? 'canceled' : 'failed', { error: message.slice(0, 4000) });
+    if (changed && !job.signal.aborted) announceFailure(notifier, config, project, deployment, message);
     await containers.remove(containerName(deployment.id));
     await containers.removeImage(imageTag(project.slug, deployment.id));
   } finally {

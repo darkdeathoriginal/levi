@@ -7,7 +7,7 @@ here=$(dirname "$(readlink -f "$0")")
 
 command=${1:-help}
 case $command in
-  backup | data | offsite | restore | update)
+  alerts | backup | data | offsite | restore | update)
     shift
     exec "$here/$command.sh" "$@"
     ;;
@@ -32,6 +32,8 @@ case $command in
 On this server also:
   status                show Levi's services, the disk and the newest backup
   server-logs [name]    follow the logs of Levi itself: worker, web, traefik or postgres
+  alerts setup          send alerts to you with Telegram
+  alerts test           send a test message
   backup                back up the database and the data of apps now
   data                  show the lasting folders of apps
   data import <project> <folder> <source>

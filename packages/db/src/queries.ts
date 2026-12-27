@@ -554,18 +554,20 @@ export async function removeProject(db: Db, projectId: string): Promise<void> {
   await db.delete(projects).where(eq(projects.id, projectId));
 }
 
-/** Deployments that were in progress when the worker stopped. Each is tried again, up to a limit. */
-export async function recoverInterrupted(db: Db, maxAttempts: number): Promise<Deployment[]> {
+/** Deployments that were in progress when the worker stopped. Each is tried again, up to a limit. Returns the ones it gave up. */
+export async function recoverInterrupted(db: Db, maxAttempts: number): Promise<{ stuck: Deployment[]; failed: (Deployment & { error: string })[] }> {
   const stuck = await db
     .select()
     .from(deployments)
     .where(inArray(deployments.state, ['building', 'starting']));
+  const failed: (Deployment & { error: string })[] = [];
   for (const d of stuck) {
+    const error = `The worker stopped ${d.attempts} times during this deployment`;
     if (d.cancelRequestedAt) await transition(db, d.id, d.state, 'canceled', { error: CANCELED });
     else if (d.attempts < maxAttempts) await transition(db, d.id, d.state, 'queued');
-    else await transition(db, d.id, d.state, 'failed', { error: `The worker stopped ${d.attempts} times during this deployment` });
+    else if (await transition(db, d.id, d.state, 'failed', { error })) failed.push({ ...d, error });
   }
-  return stuck;
+  return { stuck, failed };
 }
 
 export type ProjectWithDeployments = Project & { deployments: Deployment[]; domains: Domain[] };
@@ -631,23 +633,49 @@ export async function listAllowedEmails(db: Db): Promise<string[]> {
 export interface ServerAlert {
   id: string;
   message: string;
+  /** Where to look. It is sent, but not stored. */
+  link?: string;
 }
 
-/** Stores the current problems. Returns what is new and what is solved, so each is announced once. */
-export async function updateAlerts(db: Db, current: ServerAlert[]): Promise<{ added: ServerAlert[]; solved: ServerAlert[] }> {
+export type SolvedAlert = ServerAlert & { since: Date };
+
+/**
+ * Stores the current problems. Returns what is new and what is solved, so each is announced once.
+ * `mine` picks the kind of problems that the caller knows about. Others stay as they are.
+ */
+export async function updateAlerts(
+  db: Db,
+  current: ServerAlert[],
+  mine: (id: string) => boolean,
+): Promise<{ added: ServerAlert[]; solved: SolvedAlert[] }> {
   return db.transaction(async (tx) => {
-    const known = await tx.select().from(serverAlerts);
+    const known = (await tx.select().from(serverAlerts)).filter((k) => mine(k.id));
     const solved = known.filter((k) => !current.some((c) => c.id === k.id));
     const added = current.filter((c) => !known.some((k) => k.id === c.id));
     if (solved.length) await tx.delete(serverAlerts).where(inArray(serverAlerts.id, solved.map((s) => s.id)));
-    for (const alert of current) {
-      await tx
-        .insert(serverAlerts)
-        .values(alert)
-        .onConflictDoUpdate({ target: serverAlerts.id, set: { message: alert.message } });
+    for (const { id, message } of current) {
+      await tx.insert(serverAlerts).values({ id, message }).onConflictDoUpdate({ target: serverAlerts.id, set: { message } });
     }
     return { added, solved };
   });
+}
+
+/** Whether the last finished production deployment before this one failed. */
+export async function failedBefore(db: Db, deployment: Pick<Deployment, 'projectId' | 'number'>): Promise<boolean> {
+  const [last] = await db
+    .select({ state: deployments.state })
+    .from(deployments)
+    .where(
+      and(
+        eq(deployments.projectId, deployment.projectId),
+        eq(deployments.target, 'production'),
+        lt(deployments.number, deployment.number),
+        inArray(deployments.state, ['ready', 'failed']),
+      ),
+    )
+    .orderBy(desc(deployments.number))
+    .limit(1);
+  return last?.state === 'failed';
 }
 
 export const listAlerts = (db: Db) => db.select().from(serverAlerts).orderBy(asc(serverAlerts.since));

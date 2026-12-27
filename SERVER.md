@@ -131,6 +131,7 @@ on the server; `levi data delete <volume>` removes it for good.
 | `levi status` | Shows the services, the disk and the newest backup |
 | `levi server-logs worker` | Follows the log of Levi itself |
 | `levi data` | Shows the lasting folders of apps, copies files in, and deletes old ones |
+| `levi alerts setup` | Sends alerts to you with Telegram |
 | `levi backup` | Backs up now |
 | `levi offsite` | Copies backups to Google Drive, and brings them back |
 | `levi restore <file>` | Goes back to a backup |
@@ -214,19 +215,36 @@ forks need a new approval.
 
 ## Alerts
 
-The dashboard shows a warning on every page when the disk is 85% full, when there is no backup from the last 36 hours, or when none was copied to Google Drive in that
-time.
-At 85% Levi clears build caches first; at 95% it does not start new builds, so that running apps are safe.
+Levi warns when
 
-To get these as messages too, add the address of a Slack or Discord webhook to `infra/.env` and run
-`infra/server/start.sh`:
+- a **new version** of an app fails to build or to start, and again when deploying works. Previews are left out: their pull
+  request shows it.
+- the live version of an app is **down** for 2 minutes: it does not answer, or answers with 500 or above at its health path.
+- an app **keeps crashing**: it was restarted 3 times within 10 minutes.
+- the **disk** is 85% full. Levi clears build caches first. At 95% it does not start new builds, so that running apps are
+  safe.
+- there is no **backup** from the last 36 hours, or none was copied to Google Drive in that time.
+
+The dashboard shows all but the first on every page. When something is solved, Levi says so too.
+
+To get these as messages in Telegram, run this on the server. It explains how to make a bot, which takes a minute:
+
+```sh
+levi alerts setup
+```
+
+`levi alerts test` sends a test message. To stop, remove the two `LEVI_TELEGRAM_` lines from `infra/.env` and run
+`infra/server/start.sh`.
+
+For Slack or Discord, add the address of a webhook to `infra/.env` instead, and run `infra/server/start.sh`:
 
 ```
 LEVI_ALERT_URL=https://hooks.slack.com/services/...
 ```
 
 If the whole server is down, it cannot send anything. A free uptime monitor that checks
-`https://levi.example.com/login` covers that.
+`https://levi.example.com/login` covers that. Levi also does not see problems between a visitor and the server, such as a
+tunnel that is down.
 
 ## Certificates
 

@@ -65,6 +65,10 @@ const routerKey = (host: string) => host.replaceAll('-', '--').replaceAll('.', '
 /** Only reachable inside Docker's networks. It tells the worker which routes are in use. */
 const PROBE_ENTRY_POINT = 'probe';
 
+/** Where the worker asks whether a live app is well. Its answers have this header, unlike those for an unknown name. */
+export const healthHost = (deploymentId: string) => `health-${deploymentId}.levi.invalid`;
+export const HEALTH_HEADER = 'X-Levi-Health';
+
 /** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
 export function renderRoutes(
   projects: readonly RoutedProject[],
@@ -107,7 +111,8 @@ export function renderRoutes(
       ...certificate(host),
     };
   }
-  for (const [host, { deploymentId, production }] of [...hostnames(projects, domain)].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  const hosts = hostnames(projects, domain);
+  for (const [host, { deploymentId, production }] of [...hosts].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const service = `app-${deploymentId}`;
     routers[`host-${routerKey(host)}`] = {
       rule: `Host(\`${host}\`)`,
@@ -120,6 +125,14 @@ export function renderRoutes(
       loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }] },
     };
   }
+  // A service of its own, so that these questions do not count as requests of visitors.
+  for (const deploymentId of new Set(projects.flatMap((p) => hosts.get(productionHost(p.slug, domain))?.deploymentId ?? []))) {
+    const name = `health-${deploymentId}`;
+    routers[name] = { rule: `Host(\`${healthHost(deploymentId)}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: name, middlewares: ['health'] };
+    services[name] = {
+      loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }], passHostHeader: false },
+    };
+  }
   const revision = createHash('sha256').update(JSON.stringify([routers, services])).digest('hex').slice(0, 16);
   const probeHost = `rev-${revision}.levi.invalid`;
   routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: 'noop@internal' };
@@ -127,6 +140,7 @@ export function renderRoutes(
     routers,
     services,
     middlewares: {
+      health: { headers: { customResponseHeaders: { [HEALTH_HEADER]: '1' } } },
       noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } },
       'domain-check': { headers: { customResponseHeaders: { [DOMAIN_CHECK_HEADER]: domainToken } } },
     },

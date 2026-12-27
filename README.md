@@ -108,7 +108,9 @@ Put these in `infra/.env`, then run `pnpm stack:up` again.
 | `LEVI_BUILD_MEMORY_MB` | 4096 | Memory for all builds together. Set when the builder is first created; to change it later, run `docker rm -f buildx_buildkit_levi0` first |
 | `LEVI_BUILDER_IDLE_SECONDS` | 300 | How long the build service stays on after a build. It takes about 70 MB while it is on |
 | `LEVI_DISK_WARN_PERCENT`, `LEVI_DISK_STOP_PERCENT` | 85, 95 | When Levi warns about the disk, and when it stops building |
-| `LEVI_ALERT_URL` | None | A Slack or Discord webhook for these warnings |
+| `LEVI_ALERT_URL` | None | A Slack or Discord webhook for [alerts](SERVER.md#alerts) |
+| `LEVI_TELEGRAM_TOKEN`, `LEVI_TELEGRAM_CHAT` | None | The same for Telegram: the token of a bot, and the number of the chat |
+| `LEVI_ALERT_AFTER_SECONDS` | 120 | How long an app has to be down before Levi warns |
 | `LEVI_LOG_DAYS`, `LEVI_LOG_SPACE` | 7, 5GB | How long app logs are kept, and how much space they may use |
 | `LEVI_METRICS_DAYS` | 30 | How long metrics are kept |
 | `LEVI_ANALYTICS_DAYS` | 90 | How long page views are kept |

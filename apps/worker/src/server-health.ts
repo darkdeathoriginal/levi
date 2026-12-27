@@ -1,9 +1,11 @@
-import { type Db, removeOldVisits, type ServerAlert, updateAlerts } from '@levi/db';
+import { duration } from '@levi/core';
+import { type Db, removeOldVisits, type ServerAlert, type SolvedAlert, updateAlerts } from '@levi/db';
 import { readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { type Builder, clearBuildCache } from './build.ts';
 import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
+import type { Notifier } from './notifier.ts';
 
 const HOUR = 3_600_000;
 /** Backups are nightly, so this allows for one that runs late. */
@@ -17,19 +19,26 @@ export async function diskUsedPercent(config: Config): Promise<number> {
   return Math.ceil((used / (used + bavail)) * 100);
 }
 
+export function announce(notifier: Notifier, added: ServerAlert[], solved: SolvedAlert[]): void {
+  for (const { message, link } of added) notifier.send(`Levi: ${message}${link ? `. ${link}` : ''}`);
+  for (const { message, since } of solved) notifier.send(`Levi: solved after ${duration(Date.now() - since.getTime())}. It was: ${message}`);
+}
+
 export class ServerHealth {
   readonly #config: Config;
   readonly #db: Db;
   readonly #containers: Containers;
   readonly #builder: Builder;
+  readonly #notifier: Notifier;
   readonly #signal: AbortSignal;
   #clearedAt = 0;
 
-  constructor(config: Config, db: Db, containers: Containers, builder: Builder, signal: AbortSignal) {
+  constructor(config: Config, db: Db, containers: Containers, builder: Builder, notifier: Notifier, signal: AbortSignal) {
     this.#config = config;
     this.#db = db;
     this.#containers = containers;
     this.#builder = builder;
+    this.#notifier = notifier;
     this.#signal = signal;
   }
 
@@ -37,9 +46,8 @@ export class ServerHealth {
     await this.#containers.removeUntagged();
     await removeOldVisits(this.#db, this.#config.analyticsDays);
     const alerts = [await this.#disk(), await this.#backup(), await this.#offsite()].filter((a) => a !== undefined);
-    const { added, solved } = await updateAlerts(this.#db, alerts);
-    for (const alert of added) await this.#announce(`Levi: ${alert.message}`);
-    for (const alert of solved) await this.#announce(`Levi: solved. It was: ${alert.message}`);
+    const { added, solved } = await updateAlerts(this.#db, alerts, (id) => ['disk', 'backup', 'offsite'].includes(id));
+    announce(this.#notifier, added, solved);
   }
 
   async #disk(): Promise<ServerAlert | undefined> {
@@ -75,22 +83,5 @@ export class ServerHealth {
     if (!mark || Date.now() - mark.mtimeMs < MAX_BACKUP_AGE) return undefined;
     const last = mark.mtime.toISOString().slice(0, 10);
     return { id: 'offsite', message: `Backups have not been copied off the server since ${last}. Run "levi offsite copy" on the server to see why.` };
-  }
-
-  async #announce(message: string): Promise<void> {
-    console.warn(message);
-    if (!this.#config.alertUrl) return;
-    try {
-      const response = await fetch(this.#config.alertUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: message, content: message }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!response.ok) throw new Error(`status ${response.status}`);
-    } catch (error) {
-      // The address can contain a secret, so it is not part of the message.
-      console.error('The alert could not be sent:', (error as Error).message);
-    }
   }
 }

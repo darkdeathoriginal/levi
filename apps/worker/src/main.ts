@@ -1,17 +1,19 @@
-import { claimDeployment, connect, recoverInterrupted, WAKE_CHANNEL } from '@levi/db';
+import { claimDeployment, connect, findProjectById, recoverInterrupted, WAKE_CHANNEL } from '@levi/db';
 import { runMigrations } from '@levi/db/migrate';
 import { EventEmitter, once } from 'node:events';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { AppWatch } from './app-watch.ts';
 import { Builder } from './build.ts';
 import { loadConfig } from './config.ts';
 import { Containers } from './containers.ts';
 import { Control } from './control.ts';
-import { deploy } from './deploy.ts';
+import { announceFailure, deploy } from './deploy.ts';
 import { serveDatabases } from './database-server.ts';
 import { DomainCheck } from './domains.ts';
 import { GithubSync } from './github.ts';
+import { Notifier } from './notifier.ts';
 import { ServerHealth } from './server-health.ts';
 import { Telemetry } from './telemetry.ts';
 
@@ -47,7 +49,8 @@ await session.query(`listen ${WAKE_CHANNEL}`);
 
 await runMigrations(db);
 await rm(path.join(config.workDir, 'jobs'), { recursive: true, force: true });
-for (const d of await recoverInterrupted(db, config.maxAttempts)) console.log(`Deployment ${d.id} was interrupted while ${d.state}`);
+const interrupted = await recoverInterrupted(db, config.maxAttempts);
+for (const d of interrupted.stuck) console.log(`Deployment ${d.id} was interrupted while ${d.state}`);
 
 const containers = new Containers(config);
 const telemetry = new Telemetry(config, db, containers, signal);
@@ -55,7 +58,13 @@ const control = new Control(config, db, containers, telemetry, signal);
 const github = new GithubSync(config, db);
 const domainCheck = new DomainCheck(config, db);
 const builder = new Builder(config, signal);
-const health = new ServerHealth(config, db, containers, builder, signal);
+const notifier = new Notifier(config, signal);
+const health = new ServerHealth(config, db, containers, builder, notifier, signal);
+const appWatch = new AppWatch(config, db, containers, notifier);
+for (const d of interrupted.failed) {
+  const project = await findProjectById(db, d.projectId);
+  if (project) announceFailure(notifier, config, project, d, d.error);
+}
 
 /** Resolves when there may be something to do, or after a while in case a wake-up was missed. */
 async function idle(ms: number): Promise<void> {
@@ -106,6 +115,10 @@ const checking = keepRunning('Server check', async () => {
   await health.check();
   await sleep(HEALTH_MS, undefined, { signal });
 });
+const looking = keepRunning('App check', async () => {
+  await appWatch.check();
+  await sleep(config.alertAfterMs / 2, undefined, { signal });
+});
 const started = new EventEmitter();
 const watching = keepRunning('Container events', async () => {
   // After a lost connection, look once: something may have started in between.
@@ -131,7 +144,7 @@ const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
   keepRunning(`Build slot ${slot + 1}`, async () => {
     const next = idle(10_000);
     const job = await claimDeployment(db);
-    if (job) await deploy({ config, db, containers, control, github, builder, signal }, job.project, job.deployment);
+    if (job) await deploy({ config, db, containers, control, github, builder, notifier, signal }, job.project, job.deployment);
     else await next;
   }),
 );
@@ -148,7 +161,7 @@ const databases = serveDatabases(config, db, containers);
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
-await Promise.all([reconciling, canceling, syncing, connecting, checking, watching, following, measuring, ...builders]);
+await Promise.all([reconciling, canceling, syncing, connecting, checking, looking, watching, following, measuring, ...builders]);
 databases.close();
 session.release(true);
 await pool.end();

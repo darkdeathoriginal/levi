@@ -59,6 +59,17 @@ export function loadConfig() {
     backupDir: process.env.LEVI_BACKUP_DIR || undefined,
     /** Receives alerts as JSON, in a form that Slack and Discord webhooks understand. */
     alertUrl: process.env.LEVI_ALERT_URL || undefined,
+    /** The bot that sends alerts, and the chat they go to. */
+    telegram:
+      process.env.LEVI_TELEGRAM_TOKEN && process.env.LEVI_TELEGRAM_CHAT
+        ? {
+            api: process.env.LEVI_TELEGRAM_API || 'https://api.telegram.org',
+            token: process.env.LEVI_TELEGRAM_TOKEN,
+            chat: process.env.LEVI_TELEGRAM_CHAT,
+          }
+        : undefined,
+    /** How long an app has to be down before Levi warns. It looks twice in that time. */
+    alertAfterMs: number('LEVI_ALERT_AFTER_SECONDS', 120) * 1000,
   };
 }
 

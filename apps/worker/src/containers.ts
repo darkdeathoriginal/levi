@@ -73,6 +73,19 @@ export class Containers {
     return all.map((c) => ({ id: c.Id, deploymentId: c.Labels[DEPLOYMENT_LABEL]!, running: c.State === 'running' }));
   }
 
+  /** How often Docker has restarted the containers of these deployments. One that is not there is left out. */
+  async restarts(deploymentIds: string[]): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    for (const id of deploymentIds) {
+      try {
+        result.set(id, (await this.#docker.getContainer(containerName(id)).inspect()).RestartCount);
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+    }
+    return result;
+  }
+
   /** Makes sure that the folders exist and that the app may write to them. A new one starts as it is in the image. */
   async prepareStorage(spec: AppSpec): Promise<void> {
     if (!spec.storage.length) return;
