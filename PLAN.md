@@ -1,8 +1,8 @@
-# Levi: a self-run deployment platform for React and Next.js
+# How Levi works, and what could come next
 
 ## Context
 
-Levi lets you and your team connect a GitHub repo, push, and get a running app at a URL, with live build logs, env vars, instant rollback, PR previews, runtime logs and metrics.
+Levi lets a person or a small team connect a GitHub repo, push, and get a running app at a URL, with live build logs, env vars, instant rollback, PR previews, runtime logs and metrics.
 
 Decisions made:
 
@@ -11,23 +11,7 @@ Decisions made:
 | Who deploys | You and your team | Docker isolation with limits is enough; no billing or microVMs |
 | Where apps run | One Linux VPS | No scheduler, no image registry, no Kubernetes |
 | Backend | TypeScript | One pnpm workspace with shared types |
-| Extra v1 features | PR previews, logs and metrics | Custom domains came right after; a CLI comes later |
-
-### What the earlier prototype (`../vercel-new`) teaches us
-
-It clones and builds, but never starts or serves the finished app: a "ready" URL is only a path. These are the problems to avoid:
-
-| Prototype (`src/lib/builder.js`, `auth.js`) | Levi |
-|---|---|
-| Builds on the host with `shell: true`; branch and repo URL reach a shell | Builds in BuildKit; commands run from argument arrays, never a shell string |
-| Passes the platform's whole `process.env` to the build | The build sees only that project's env vars |
-| Shared repo folder per project, so parallel builds collide | A fresh checkout of one exact commit per deployment |
-| Builds inside the web process, so a restart loses the job | A separate worker with a durable queue |
-| Env vars stored as plain JSON | Encrypted at rest |
-| Hard-coded fallback JWT secret | Refuses to start without secrets |
-| Rewrites the whole log on every line | Append-only log chunks |
-
-The dashboard layout (project list, project page, deployment log page, settings) is a good reference. The backend should be written fresh.
+| Extra v1 features | PR previews, logs and metrics | Custom domains came right after |
 
 ## Architecture
 
@@ -83,7 +67,7 @@ Production and the newest deployment of each branch keep running. Older ones sto
 | Vite / Create React App | Static server with fallback to `index.html` |
 | Only a `start` script, or a start command in the settings | The whole project; runs that command without npm |
 
-Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don't edit their config. This is in the published source of every version I checked (Next 13.5, 14.2, 15.5, 16.2, 16.4, 16.5), and a project's own `output` setting still wins. It is a private flag, so a fixture app per major version guards it in CI, with `next start` as the fallback.
+Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don't edit their config. This is in the published source of every version checked (Next 13.5, 14.2, 15.5, 16.2, 16.4, 16.5), and a project's own `output` setting still wins. It is a private flag, so the tests deploy a fixture app of each major version.
 
 ### Rules that are easy to get wrong
 
@@ -108,7 +92,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 | One deployment, while it is running | `shop-k3f9a2b7.apps.example.com` |
 | Latest on a branch | `shop-git-new-cart.apps.example.com` |
 
-Names are cut to the 63-character DNS label limit with a short hash. Previews send `X-Robots-Tag: noindex` and can have a password per project.
+Names are cut to the 63-character DNS label limit with a short hash. Previews send `X-Robots-Tag: noindex`.
 
 ## Data model
 
@@ -149,7 +133,7 @@ Each phase ends with something you can use.
 **Phase 3 (done, against a simulated GitHub): GitHub and previews.** GitHub App, deploy on push, preview per branch, deployment status and one self-updating PR comment, fork approval, clean-up when a PR closes.
 *Done when:* opening a PR gives a working link, and closing it removes the container.
 
-**Phase 4 (built, still to be run on a real server): the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.
+**Phase 4 (built, in use on a server behind a tunnel): the VPS.** Bootstrap script (Docker, firewall, secrets), wildcard TLS, nightly database backup, image and cache clean-up, disk-space alert.
 *Done when:* a push reaches a real HTTPS URL, the server survives a reboot, and a backup has been restored successfully once.
 
 **Phase 5 (done): logs and metrics.** Searchable runtime logs with live tail; CPU, memory, request rate, errors and p95 latency per deployment, and for all projects together. Retention: 7 days for logs, 30 for metrics, with a disk cap.
@@ -159,7 +143,7 @@ Each phase ends with something you can use.
 
 **After that (done):** copies of the backups in Google Drive, and alerts for failed versions and for apps that are down or keep crashing.
 
-**Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
+**Later:** passwords for previews, idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
 
 ## Updating
 
@@ -179,12 +163,5 @@ Each phase ends with something you can use.
 
 - One server is one point of failure: if the VPS is down, everything is down.
 - No global edge network. A CDN such as Cloudflare in front helps with static files.
-- Docker access is close to root on the host. That is acceptable for trusted team code only; opening Levi to strangers needs gVisor or Firecracker first.
+- Docker access is close to root on the host. That is acceptable for trusted team code only; opening Levi to strangers needs gVisor or Firecracker first. See [SECURITY.md](SECURITY.md).
 - Next.js's on-disk cache starts empty with each deployment.
-
-## Before starting
-
-1. **Remove `NODE_TLS_REJECT_UNAUTHORIZED=0`** from your Windows user environment variables. It turns off certificate checks for every Node program you run, including npm and the GitHub calls Levi will make.
-2. **Move the code out of OneDrive**, for example to `C:\dev\levi`. Syncing `node_modules` and build output is slow and can lock files.
-3. **Update and start Docker Desktop.** The installed client is 20.10 (2022), and the engine did not answer when checked.
-4. **For phase 4:** a domain, a DNS provider API token, and a VPS.

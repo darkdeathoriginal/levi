@@ -8,6 +8,10 @@ builds the app, checks that it answers, and puts it at a URL. If a build or a st
 It deploys from GitHub, gives every pull request a preview, and shows each app's logs and metrics. To run it on a server,
 see [SERVER.md](SERVER.md). How it works inside, and what could come next, is in [PLAN.md](PLAN.md).
 
+> **Only deploy code that you trust.** Levi controls Docker on its server, which is close to having root there. It is made
+> for one person or one team, not for running the code of strangers. [SECURITY.md](SECURITY.md) says what is protected and
+> what is not.
+
 ## Start
 
 You need Docker, Node 22.18 or newer, and pnpm.
@@ -172,3 +176,7 @@ After changing `packages/db/src/schema.ts`, run `pnpm db:generate`. The worker a
 
 `pnpm stack:down` stops Levi but leaves deployed apps and the builder running, by design. They are the containers named
 `levi-app-*` and `buildx_buildkit_levi0`. Delete the projects first if you want the apps gone.
+
+## License
+
+[MIT](LICENSE)

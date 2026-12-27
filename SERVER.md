@@ -17,11 +17,14 @@
    | A | `levi.example.com` | The dashboard |
    | A | `*.apps.example.com` | Every app |
 
-2. Put this repository on the server. Push it to a private repository of yours first, so that `levi update` works later.
+2. Put this repository on the server.
 
    ```sh
-   git clone https://github.com/you/levi.git /opt/levi
+   sudo git clone https://github.com/darkdeathoriginal/levi.git /opt/levi
    ```
+
+   `levi update` later installs whatever is newest there. To decide yourself what gets installed, or to change something,
+   fork the repository and clone your fork instead.
 
 3. Run the installer. It asks for the two addresses, your email address and the key.
 
