@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Levi, the film</title>
+    <style>
+      @font-face { font-family: Geist; font-weight: 100 900; src: url('../../apps/web/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2'); }
+      @font-face { font-family: GeistMono; font-weight: 100 900; src: url('../../apps/web/node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2'); }
+      body { margin: 0; background: #000; display: grid; place-items: center; height: 100vh; }
+      canvas { max-width: 100vw; max-height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <canvas width="1920" height="1080"></canvas>
+    <script src="cues.js"></script>
+    <script src="scene.js"></script>
+    <script>
+      // Plays in a loop for a quick look. Click to start again; add #12.5 to stand still at a second.
+      const canvas = document.querySelector('canvas');
+      const context = canvas.getContext('2d');
+      globalThis.ready = Promise.all(['Geist', 'GeistMono'].flatMap((f) => [300, 400, 500, 600, 700].map((w) => document.fonts.load(`${w} 40px ${f}`))));
+      ready.then(() => {
+        if (location.hash === '#render') return;
+        const still = parseFloat(location.hash.slice(1));
+        if (!Number.isNaN(still)) return FILM.draw(context, still);
+        let start = performance.now();
+        onclick = () => (start = performance.now());
+        requestAnimationFrame(function next(now) {
+          FILM.draw(context, Math.max(0, (now - start) / 1000) % FILM.length);
+          requestAnimationFrame(next);
+        });
+      });
+    </script>
+  </body>
+</html>
