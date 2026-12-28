@@ -159,7 +159,7 @@ pnpm test
 pnpm test:e2e
 ```
 
-The first checks the rules in a second or two. The second deploys every app in `fixtures/` through the running stack and
+The first checks the rules in a few seconds. The second deploys every app in `fixtures/` through the running stack and
 uses the dashboard in Chrome, which must be installed. It stops and restarts Levi's containers on the way, and only
 deletes projects whose name starts with `e2e-`. Add `dashboard`, `github`, `telemetry`, `server` or `deploy.e2e` to run
 one part.

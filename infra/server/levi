@@ -44,7 +44,8 @@ On this server also:
   offsite copy          copy the newest backup now
   offsite get [copy]    bring one back, the newest if you name none
   restore <file>        go back to a backup
-  update                install the newest version of Levi
+  update                install the newest version of Levi, if it passed its tests
+  update --untested     install it without asking
 HELP
     ;;
   *)

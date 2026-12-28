@@ -138,9 +138,21 @@ on the server; `levi data delete <volume>` removes it for good.
 | `levi backup` | Backs up now |
 | `levi offsite` | Copies backups to Google Drive, and brings them back |
 | `levi restore <file>` | Goes back to a backup |
-| `levi update` | Backs up, then installs the newest version |
+| `levi update` | Backs up, then installs the newest version, if it [passed its tests](#updates) |
 
 `levi` alone lists the rest. Run it as root.
+
+## Updates
+
+`levi update` first asks GitHub whether the new version passed its tests. If they are still running, it waits up to 5
+minutes. If they failed, or GitHub does not answer, it stops and nothing changes. To install that version anyway:
+
+```sh
+levi update --untested
+```
+
+GitHub does not run the tests of a fork until you turn them on under **Actions** there. Levi also cannot see them if the
+repository is private. It then says so, and installs the version.
 
 ## Memory
 
