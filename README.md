@@ -178,7 +178,7 @@ set `LEVI_DASHBOARD_URL` to that address when you run `pnpm levi login`.
 | `apps/web` | The dashboard. It only writes to the database |
 | `apps/worker` | The only process with Docker access: builds, starts, switches, repairs |
 | `apps/cli` | The `pnpm levi` commands |
-| `infra` | Docker Compose files and local secrets. `infra/server` has the scripts for a server |
+| `infra` | Docker Compose files and local secrets. `infra/server` has the scripts for a server, `infra/monitor` watches it from outside |
 | `fixtures` | Small apps for the tests |
 
 After changing `packages/db/src/schema.ts`, run `pnpm db:generate`. The worker applies migrations when it starts.

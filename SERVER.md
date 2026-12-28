@@ -245,9 +245,36 @@ For Slack or Discord, add the address of a webhook to `infra/.env` instead, and 
 LEVI_ALERT_URL=https://hooks.slack.com/services/...
 ```
 
-If the whole server is down, it cannot send anything. A free uptime monitor that checks
-`https://levi.example.com/login` covers that. Levi also does not see problems between a visitor and the server, such as a
-tunnel that is down.
+### When the whole server is down
+
+Then it cannot send anything, and it does not see problems between a visitor and the server either, such as a tunnel that
+is down. `infra/monitor` covers both: a small program that runs at Cloudflare, not on the server. Every minute it opens
+Levi's sign-in page. After 3 failures in a row it writes to the same Telegram chat, and again when Levi is back. It fits
+into Cloudflare's free plan.
+
+Set up Telegram on the server first, as above. Then run these on your own computer, in this repository. The first opens
+your browser to sign in to Cloudflare:
+
+```sh
+pnpm dlx wrangler@4 login
+```
+
+```sh
+pnpm dlx wrangler@4 deploy --config infra/monitor/wrangler.jsonc
+```
+
+The last one hands Levi's address and the bot from the server to Cloudflare, without showing them:
+
+```sh
+ssh root@your-server "grep -E '^LEVI_(DASHBOARD_URL|TELEGRAM_TOKEN|TELEGRAM_CHAT)=' /opt/levi/infra/.env" | pnpm dlx wrangler@4 secret bulk --config infra/monitor/wrangler.jsonc
+```
+
+A message then says that Levi is now watched from outside. Cloudflare can take up to 15 minutes to start a new monitor. If
+nothing has come by then, see why under **Workers & Pages**, `levi-monitor`, **Logs**. Run the last command again after you
+change the bot or the address. `pnpm dlx wrangler@4 delete --config infra/monitor/wrangler.jsonc` removes it all.
+
+If Cloudflare itself has a problem, the monitor may be silent too. Any other uptime monitor that checks
+`https://levi.example.com/login` works as well.
 
 ## Certificates
 
