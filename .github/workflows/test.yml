@@ -1,0 +1,38 @@
+# The type check and the unit tests. The end-to-end tests need Docker, Chrome and most of an hour, so run those yourself:
+# pnpm test:e2e
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes the older run pointless. Every commit on main is checked to the end.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Type check and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Actions are named by commit, because a tag can be moved to other code later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # The version is the one that package.json names.
+      - run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # Also when the type check fails, so that one run shows everything.
+      - run: pnpm test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}

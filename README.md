@@ -1,5 +1,7 @@
 # Levi
 
+[![Tests](https://github.com/darkdeathoriginal/levi/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/darkdeathoriginal/levi/actions/workflows/test.yml)
+
 Named after Levi Ackerman from Attack on Titan: fast, precise, and he leaves everything clean.
 
 A deployment platform for React, Next.js and Node apps that runs on your own server. Give it a Git repository and it
@@ -162,6 +164,8 @@ uses the dashboard in Chrome, which must be installed. It stops and restarts Lev
 deletes projects whose name starts with `e2e-`. Add `dashboard`, `github`, `telemetry`, `server` or `deploy.e2e` to run
 one part.
 The GitHub part uses a simulated GitHub and leaves a real connection alone.
+
+GitHub runs `pnpm typecheck` and `pnpm test` for every push to `main` and every pull request, but not `pnpm test:e2e`.
 
 `pnpm dev:web` runs the dashboard with hot reload at `http://localhost:3100`, against the same database. To sign in there,
 set `LEVI_DASHBOARD_URL` to that address when you run `pnpm levi login`.
