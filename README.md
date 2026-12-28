@@ -63,6 +63,10 @@ The app is then at `http://shop.localhost:8080`.
 Levi keeps production and the newest deployment of each branch running. Older ones stop, but the last five images stay,
 so a rollback takes seconds.
 
+When a download fails because of a network problem, such as the code from GitHub, a base image or a package, Levi waits 10
+seconds and tries again, then once more after 30. The build log shows it. Your own build command is never repeated by itself,
+because it could change something elsewhere, such as a database.
+
 ## GitHub
 
 Open **GitHub** in the dashboard and press **Connect GitHub**. GitHub shows what the new app may do; after you create it,

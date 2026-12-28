@@ -8,6 +8,7 @@ import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
 import type { Control } from './control.ts';
 import type { GithubSync } from './github.ts';
+import { isNetworkProblem, NetworkProblem, retryNetwork } from './network.ts';
 import type { Notifier } from './notifier.ts';
 import { diskUsedPercent } from './server-health.ts';
 
@@ -56,11 +57,16 @@ export async function deploy(context: DeployContext, project: Project, deploymen
 
     log.line(`Fetching ${project.repoUrl} (${deployment.commitSha ?? deployment.branch})`);
     const sourceDir = path.join(jobDir, 'source');
-    const token = await github.cloneToken(project).catch((error: Error) => {
+    const askToken = () =>
+      github.cloneToken(project).catch((error: Error) => {
+        throw isNetworkProblem(error.message) ? new NetworkProblem(error.message) : error;
+      });
+    const token = await retryNetwork(askToken, signal, log.line).catch((error: Error) => {
+      signal.throwIfAborted();
       log.line(`No access token (${error.message}); trying without one`);
       return undefined;
     });
-    const { commitSha, commitMessage } = await checkout(config, project, deployment, sourceDir, signal, token);
+    const { commitSha, commitMessage } = await checkout(config, project, deployment, sourceDir, signal, log.line, token);
     await updateDeployment(db, deployment.id, { commitSha, commitMessage });
     log.line(`Commit ${commitSha.slice(0, 7)}: ${commitMessage}`);
 

@@ -157,6 +157,30 @@ describe('Node servers', () => {
   });
 });
 
+describe.concurrent('a network problem during a build', () => {
+  const offline = 'echo "npm error code ECONNRESET" >&2; exit 1';
+
+  it('while packages are installed is tried again', async () => {
+    await push(`${PREFIX}flaky`, 'node-server');
+    // The folder for downloads stays between attempts, so it can hold a mark.
+    const mark = `/levi-cache/e2e-${Date.now()}`;
+    const project = await newProject('flaky', { installCommand: `if [ -e ${mark} ]; then rm ${mark}; npm ci; else touch ${mark}; ${offline}; fi` });
+    const { id } = await deployOk(project);
+    await waitFor('the log', async () => (await logOf(id)).includes('Live at'));
+    expect((await logOf(id)).match(/Trying again.*/g)).toEqual(['Trying again in 10 seconds (attempt 2 of 3)']);
+    expect((await get(live('flaky'))).status).toBe(200);
+  });
+
+  it("in the app's own build command is not, because that could change something elsewhere", async () => {
+    await push(`${PREFIX}own-command`, 'node-server');
+    const failed = await deploy(await newProject('own-command', { buildCommand: offline }));
+    expect([failed.state, failed.error]).toEqual(['failed', 'The build command failed with exit code 1']);
+    await waitFor('the log', async () => (await logOf(failed.id)).includes('Failed:'));
+    expect(await logOf(failed.id)).toContain('npm error code ECONNRESET');
+    expect(await logOf(failed.id)).not.toContain('Trying again');
+  });
+});
+
 describe('changing what is live', () => {
   const name = 'lifecycle';
   const host = live(name);

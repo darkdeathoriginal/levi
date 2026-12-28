@@ -1,5 +1,6 @@
 import { appendLog, type Db } from '@levi/db';
 import { stripVTControlCharacters } from 'node:util';
+import { isNetworkProblem, NetworkProblem } from './network.ts';
 
 const FLUSH_MS = 300;
 const MAX_CHARS = 5_000_000;
@@ -71,4 +72,16 @@ export function describeBuildError(message: string): string {
   if (code) return `The build command failed with exit code ${code}`;
   const last = message.split('\n').findLast((line) => line.startsWith('ERROR:'));
   return last?.replace(/^ERROR:\s*/, '') ?? message;
+}
+
+/**
+ * The error of a failed `docker buildx build`. The app's own build command never counts as a network problem: it could
+ * change something elsewhere, such as a database, and its code may be what cannot be reached.
+ */
+export function buildError(message: string): Error {
+  const failed = message.slice(message.lastIndexOf('process "'));
+  const isOwnCommand = failed.startsWith('process "') && failed.includes('export NODE_OPTIONS=');
+  const description = describeBuildError(message);
+  if (isOwnCommand || !isNetworkProblem(message)) return new Error(description);
+  return new NetworkProblem(failed.startsWith('process "') ? 'The build log shows what could not be reached' : description);
 }

@@ -47,7 +47,7 @@ Two Docker networks: `control` (Postgres, web, worker, logs, metrics) and `apps`
 1. **Trigger.** Webhook signature is checked and the delivery ID recorded, so repeats are ignored. An event only says what changed; Levi then reads the current state from GitHub, so late or reordered events do no harm. It also fetches events GitHub could not deliver, which covers downtime and computers GitHub cannot reach. A row is created as `queued`. A newer commit on the same branch cancels older queued ones.
 2. **Checkout.** The exact commit is fetched with a short-lived GitHub App token.
 3. **Detect.** Lockfile picks npm, pnpm, yarn or bun. `package.json` and config pick the framework. Project settings can override root directory, install, build, output, start command and Node version.
-4. **Build.** A generated Dockerfile, with cache mounts for the package store and `.next/cache`. Env vars arrive as a BuildKit secret, so they are not stored in image layers.
+4. **Build.** A generated Dockerfile, with cache mounts for the package store and `.next/cache`. Env vars arrive as a BuildKit secret, so they are not stored in image layers. A download that fails because of the network is tried two more times, but the app's own build command is not.
 5. **Start.** New container next to the old one: non-root, all capabilities dropped, memory/CPU/process limits, no published ports.
 6. **Health check.** Wait for an HTTP response. On failure, the old version keeps serving and the deployment is marked `failed`.
 7. **Switch.** Write the Traefik route to a temp file, then rename it into place. The old container gets time to finish requests, then stops.

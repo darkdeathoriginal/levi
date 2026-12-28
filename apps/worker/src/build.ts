@@ -19,9 +19,10 @@ import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { buildOutputFilter, describeBuildError } from './build-log.ts';
+import { buildError, buildOutputFilter } from './build-log.ts';
 import type { Config } from './config.ts';
 import { exec } from './exec.ts';
+import { isNetworkProblem, NetworkProblem, retryNetwork } from './network.ts';
 
 const BUILDER = 'levi';
 /** The name buildx gives the container of this builder. */
@@ -144,6 +145,7 @@ export async function checkout(
   deployment: Deployment,
   dir: string,
   signal: AbortSignal,
+  log: (line: string) => void,
   token?: string,
 ): Promise<Checkout> {
   assertRepoUrl(project.repoUrl, { allowFile: config.allowFileRepos, githubUrl: config.githubUrl });
@@ -154,12 +156,15 @@ export async function checkout(
   await mkdir(dir, { recursive: true });
   await git('init', '--quiet');
   const ref = deployment.commitSha ?? `refs/heads/${deployment.branch}`;
-  try {
-    await git('fetch', '--quiet', '--depth', '1', '--no-tags', '--', project.repoUrl, ref);
-  } catch (error) {
-    signal.throwIfAborted();
-    throw new Error(describeFetchError((error as Error).message, deployment.branch));
-  }
+  const fetchCommit = async () => {
+    try {
+      await git('fetch', '--quiet', '--depth', '1', '--no-tags', '--', project.repoUrl, ref);
+    } catch (error) {
+      const { message } = error as Error;
+      throw isNetworkProblem(message) ? new NetworkProblem(message) : new Error(describeFetchError(message, deployment.branch));
+    }
+  };
+  await retryNetwork(fetchCommit, signal, log);
   await git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
   const [commitSha, commitMessage] = (await git('log', '-1', '--format=%H%n%s')).split('\n');
   return { dir, commitSha: commitSha!, commitMessage: commitMessage ?? '' };
@@ -222,7 +227,8 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
   await writeFile(`${dockerfile}.dockerignore`, DOCKERIGNORE);
   await writeFile(secrets, exports, { mode: 0o600 });
 
-  const build = async (args: string[], onLine?: (line: string) => void) => {
+  // What already worked comes from the cache, so another attempt goes on where the last one failed.
+  const build = async (args: string[], outputFilter?: () => (line: string) => void) => {
     const common = [
       ...['buildx', 'build', '--builder', BUILDER, '--progress', 'plain', '--provenance=false'],
       ...['--file', dockerfile, '--secret', `id=env,src=${secrets}`],
@@ -230,16 +236,18 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
       ...['--build-arg', `LEVI_ENV_HASH=${createHmac('sha256', config.masterKey).update(exports).digest('hex')}`],
       ...['--build-arg', `LEVI_DEPLOYMENT_ID=${deployment.id}`],
     ];
-    try {
-      await exec('docker', [...common, ...args, sourceDir], { signal, timeoutMs: config.buildTimeoutMs, onLine });
-    } catch (error) {
-      signal.throwIfAborted();
-      throw new Error(describeBuildError((error as Error).message));
-    }
+    const attempt = async () => {
+      try {
+        await exec('docker', [...common, ...args, sourceDir], { signal, timeoutMs: config.buildTimeoutMs, onLine: outputFilter?.() });
+      } catch (error) {
+        throw buildError((error as Error).message);
+      }
+    };
+    await retryNetwork(attempt, signal, log);
   };
 
   // The first run does the work and reports what came out; the second packs it from the cache.
-  const filter = buildOutputFilter({ install: plan.installCommand, build: plan.buildCommand ?? '' }, log);
+  const filter = () => buildOutputFilter({ install: plan.installCommand, build: plan.buildCommand ?? '' }, log);
   await build(['--target', 'meta', '--output', `type=local,dest=${meta}`], filter);
   const kind = await readFile(path.join(meta, 'kind'), 'utf8');
   if (kind !== 'server' && kind !== 'static') throw new Error(`Unexpected build result: ${kind}`);
