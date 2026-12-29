@@ -3,6 +3,7 @@
 import { githubRepo, InputError } from '@levi/core';
 import {
   addDomain,
+  addJob,
   approveDeployment,
   cancelDeployment,
   createDeployment,
@@ -14,7 +15,9 @@ import {
   linkProject,
   type Project,
   removeDomain,
+  removeJob,
   removeGithubApp,
+  requestJob,
   requestProjectDeletion,
   requestPromotion,
   setAnalytics,
@@ -222,6 +225,21 @@ export async function addDomainAction(slug: string, _: FormState, form: FormData
 
 export async function removeDomainAction(slug: string, host: string): Promise<FormState> {
   return finish(await attempt(async () => removeDomain(server().db, (await projectBy(slug)).id, host)));
+}
+
+export async function addJobAction(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const field = (name: string) => text(form, name);
+  const entered = { path: field('path'), every: field('every'), time: field('time'), day: field('day'), cron: field('cron'), timeZone: field('timeZone') };
+  const state = await attempt(async () => void (await addJob(server().db, (await projectBy(slug)).id, entered)), form);
+  return finish(state.error ? state : { saved: `Added ${entered.path}` });
+}
+
+export async function removeJobAction(slug: string, id: string): Promise<FormState> {
+  return finish(await attempt(async () => removeJob(server().db, (await projectBy(slug)).id, id)));
+}
+
+export async function runJobAction(slug: string, id: string): Promise<FormState> {
+  return finish(await attempt(async () => requestJob(server().db, (await projectBy(slug)).id, id)));
 }
 
 export async function setAnalyticsAction(slug: string, on: boolean): Promise<FormState> {

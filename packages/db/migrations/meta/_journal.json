@@ -64,6 +64,13 @@
       "when": 1798550317450,
       "tag": "0008_preview_password",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798562679616,
+      "tag": "0009_jobs",
+      "breakpoints": true
     }
   ]
 }

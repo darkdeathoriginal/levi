@@ -1,4 +1,5 @@
-import { listDomains, listEnvVars } from '@levi/db';
+import { JOB_SECRET } from '@levi/core';
+import { listDomains, listEnvVars, listJobs } from '@levi/db';
 import { ActionButton } from '../../../../../components/action-button.tsx';
 import { AutoRefresh } from '../../../../../components/auto-refresh.tsx';
 import { PageHeader } from '../../../../../components/page-header.tsx';
@@ -8,11 +9,12 @@ import { server } from '../../../../../lib/server.ts';
 import { deleteEnvAction, openPreviewsAction } from '../../../../actions.ts';
 import { Domains } from './domains.tsx';
 import { DeleteForm, EnvForm, PreviewPasswordForm, SettingsForm } from './forms.tsx';
+import { isActive, Jobs } from './jobs.tsx';
 
 export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const project = await loadProject((await params).slug);
   const { db } = server();
-  const [variables, domains] = await Promise.all([listEnvVars(db, project.id), listDomains(db, [project.id])]);
+  const [variables, domains, jobs] = await Promise.all([listEnvVars(db, project.id), listDomains(db, [project.id]), listJobs(db, project.id)]);
   const groups = [
     { target: 'production', title: 'Production', note: `Used by deployments of ${project.productionBranch}.` },
     { target: 'preview', title: 'Preview', note: 'Used by deployments of every other branch.' },
@@ -22,7 +24,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
       <div className="-mb-8">
         <PageHeader title="Settings" />
       </div>
-      <AutoRefresh active={domains.some((d) => !d.connectedAt || d.problem)} every={4_000} />
+      <AutoRefresh active={jobs.some(isActive) || domains.some((d) => !d.connectedAt || d.problem)} every={jobs.some(isActive) ? 2_000 : 4_000} />
       <Domains project={project} domains={domains} />
       <section aria-labelledby="previews">
         <h2 id="previews" className="text-base font-semibold">Preview password</h2>
@@ -80,6 +82,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
           })}
         </div>
       </section>
+      <Jobs project={project} jobs={jobs} hasSecret={variables.some((v) => v.target === 'production' && v.name === JOB_SECRET)} />
       <section aria-labelledby="build">
         <h2 id="build" className="mb-3 text-base font-semibold">Build</h2>
         <SettingsForm

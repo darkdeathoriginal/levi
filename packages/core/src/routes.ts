@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { type CustomDomain, slugOfHost } from './domains.ts';
-import { branchHost, containerName, deploymentHost, productionHost } from './naming.ts';
+import { type CustomDomain, liveHost, slugOfHost } from './domains.ts';
+import { branchHost, containerName, deploymentHost, productionHost, publicUrl } from './naming.ts';
 import { PREVIEW_CHECK_PATH, UNLOCK_PATH } from './previews.ts';
 import { wantedDeployments, type DeploymentRef } from './rules.ts';
 import { VISIT_PATH, VISIT_SCRIPT_PATH } from './visits.ts';
@@ -52,6 +52,8 @@ export interface RouteOptions {
   /** Apps are served at names under this domain. */
   domain: string;
   dashboard: { host: string; url: string };
+  /** The public address of the dashboard. Apps have the same protocol and port. */
+  dashboardUrl: string;
   /** Traefik's public entry point: "web", or "websecure" on a server with certificates. */
   entryPoint: string;
   /** A secret name that Traefik's own counters are served at, for the worker only. */
@@ -72,11 +74,13 @@ const PROBE_ENTRY_POINT = 'probe';
 /** Where the worker asks whether a live app is well. Its answers have this header, unlike those for an unknown name. */
 export const healthHost = (deploymentId: string) => `health-${deploymentId}.levi.invalid`;
 export const HEALTH_HEADER = 'X-Levi-Health';
+/** Where the worker opens the addresses of jobs. The app sees its public address, as if a visitor had come. */
+export const jobHost = (deploymentId: string) => `job-${deploymentId}.levi.invalid`;
 
 /** Traefik's dynamic configuration. JSON is valid YAML, so the file provider reads it directly. */
 export function renderRoutes(
   projects: readonly RoutedProject[],
-  { domain, dashboard, entryPoint, metricsHost, domainToken }: RouteOptions,
+  { domain, dashboard, dashboardUrl, entryPoint, metricsHost, domainToken }: RouteOptions,
 ): RouteFile {
   const routers: Record<string, unknown> = {
     // A high priority, so no app can ever take the dashboard's address.
@@ -146,13 +150,20 @@ export function renderRoutes(
       loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }] },
     };
   }
-  // A service of its own, so that these questions do not count as requests of visitors.
-  for (const deploymentId of new Set(projects.flatMap((p) => hosts.get(productionHost(p.slug, domain))?.deploymentId ?? []))) {
+  // Services of their own, so that these questions and jobs do not count as requests of visitors.
+  for (const p of projects) {
+    const deploymentId = hosts.get(productionHost(p.slug, domain))?.deploymentId;
+    if (!deploymentId) continue;
     const name = `health-${deploymentId}`;
     routers[name] = { rule: `Host(\`${healthHost(deploymentId)}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: name, middlewares: ['health'] };
     services[name] = {
       loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }], passHostHeader: false },
     };
+    const job = `job-${deploymentId}`;
+    const { host, protocol } = new URL(publicUrl(dashboardUrl, liveHost(p.slug, domain, p.domains)));
+    routers[job] = { rule: `Host(\`${jobHost(deploymentId)}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: job, middlewares: ['health', job] };
+    services[job] = { loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }] } };
+    middlewares[job] = { headers: { customRequestHeaders: { Host: host, 'X-Forwarded-Host': host, 'X-Forwarded-Proto': protocol.slice(0, -1) } } };
   }
   const revision = createHash('sha256').update(JSON.stringify([routers, services, middlewares])).digest('hex').slice(0, 16);
   const probeHost = `rev-${revision}.levi.invalid`;

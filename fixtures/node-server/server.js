@@ -20,7 +20,18 @@ process.on('SIGTERM', () => {
   process.exit();
 });
 
+// "/job?status=500&ms=2000" answers with that status after that time. "/jobs" shows how these requests looked.
+const jobs = [];
 const server = http.createServer((request, response) => {
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+  if (pathname === '/job') {
+    jobs.push({ url: request.url, method: request.method, headers: request.headers });
+    if (searchParams.has('break')) return request.socket.destroy();
+    response.statusCode = Number(searchParams.get('status') ?? 200);
+    response.setHeader('location', '/');
+    return setTimeout(() => response.end('done'), Number(searchParams.get('ms') ?? 0));
+  }
+  if (pathname === '/jobs') return response.end(JSON.stringify(jobs));
   if (request.url === '/visit') db.exec("insert into visits values ('now')");
   response.setHeader('content-type', 'application/json');
   response.end(

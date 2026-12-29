@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { BuildFields, Field, FormMessage } from '../../../../../components/fields.tsx';
-import { addDomainAction, deleteProjectAction, type FormState, saveEnvAction, savePreviewPasswordAction, updateProjectAction } from '../../../../actions.ts';
+import { addDomainAction, addJobAction, deleteProjectAction, type FormState, saveEnvAction, savePreviewPasswordAction, updateProjectAction } from '../../../../actions.ts';
 
 export function EnvForm({ slug }: { slug: string }) {
   const [state, submit, busy] = useActionState<FormState, FormData>(saveEnvAction.bind(null, slug), {});
@@ -65,6 +65,82 @@ export function PreviewPasswordForm({ slug, locked }: { slug: string; locked: bo
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="button button-primary" disabled={busy}>
           {busy ? 'Saving…' : locked ? 'Change password' : 'Turn on'}
+        </button>
+        <FormMessage state={state} />
+      </div>
+    </form>
+  );
+}
+
+const EVERY = { '5': '5 minutes', '15': '15 minutes', '30': '30 minutes', hour: 'hour', day: 'day', week: 'week', cron: 'Cron expression' };
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function JobFields({ values }: { values: Record<string, string> }) {
+  const [every, setEvery] = useState(values.every ?? 'day');
+  const [zones, setZones] = useState({ mine: values.timeZone ?? 'UTC', all: [values.timeZone ?? 'UTC'] });
+  // Only the browser knows where someone is.
+  useEffect(() => {
+    const mine = values.timeZone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+    setZones({ mine, all: [...new Set(['UTC', mine, ...Intl.supportedValuesOf('timeZone')])].sort() });
+  }, [values.timeZone]);
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Address in the app">
+        <input className="input font-mono" name="path" defaultValue={values.path} placeholder="/api/cleanup" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      </Field>
+      <Field label="Every">
+        <select className="input" name="every" defaultValue={every} onChange={(e) => setEvery(e.target.value)}>
+          {Object.entries(EVERY).map(([value, name]) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {every === 'week' && (
+        <Field label="Day">
+          <select className="input" name="day" defaultValue={values.day ?? '1'}>
+            {DAYS.map((name, i) => (
+              <option key={name} value={(i + 1) % 7}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {(every === 'day' || every === 'week') && (
+        <Field label="Time">
+          <input className="input" name="time" type="time" defaultValue={values.time ?? '03:00'} required />
+        </Field>
+      )}
+      {every === 'cron' && (
+        <Field label="Cron expression" hint="Minute, hour, day of the month, month, day of the week.">
+          <input className="input font-mono" name="cron" defaultValue={values.cron} placeholder="0 3 * * 1-5" autoComplete="off" spellCheck={false} />
+        </Field>
+      )}
+      <Field label="Time zone">
+        <select key={`${zones.mine} ${zones.all.length}`} className="input" name="timeZone" defaultValue={zones.mine}>
+          {zones.all.map((zone) => (
+            <option key={zone}>{zone}</option>
+          ))}
+        </select>
+      </Field>
+    </div>
+  );
+}
+
+export function JobForm({ slug }: { slug: string }) {
+  const [state, submit, busy] = useActionState<FormState & { count: number }, FormData>(
+    async (before, form) => ({ ...(await addJobAction(slug, before, form)), count: before.count + 1 }),
+    { count: 0 },
+  );
+  return (
+    <form action={submit} className="grid gap-4 p-5">
+      {/* New fields after each answer: a list would otherwise not keep what was chosen. */}
+      <JobFields key={state.count} values={state.values ?? {}} />
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="button button-primary" disabled={busy}>
+          {busy ? 'Adding…' : 'Add job'}
         </button>
         <FormMessage state={state} />
       </div>

@@ -96,7 +96,7 @@ Names are cut to the 63-character DNS label limit with a short hash. Previews se
 
 ## Data model
 
-Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `domains` (name, project, since when it leads here, what is wrong), `page_views` and `visitor_keys` (analytics), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
+Built: `projects` (repo, branch, build settings, lasting folders, production pointer, auto-promote flag), `deployments` (commit, branch, state, image, env snapshot, timings), `build_log_chunks` (deployment, sequence, text), `env_vars` (encrypted value; production or preview), `domains` (name, project, since when it leads here, what is wrong), `page_views` and `visitor_keys` (analytics), `jobs` and `job_runs` (addresses to open at certain times, and how that went), `allowed_emails`, and the sign-in tables `users`, `sessions`, `accounts` and `verifications`.
 
 For GitHub: `github_apps` (encrypted keys), `github_events` (which branch or pull request changed), `pull_requests`.
 
@@ -143,7 +143,7 @@ Each phase ends with something you can use.
 
 **After that (done):** copies of the backups in Google Drive, and alerts for failed versions and for apps that are down or keep crashing.
 
-**Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
+**Later:** idle previews that sleep and wake on request, CLI deploys, monorepo polish, more servers (this needs a registry and a scheduler).
 
 ## Updating
 

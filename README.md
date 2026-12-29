@@ -89,6 +89,20 @@ On your own computer, GitHub cannot reach Levi. Levi then asks GitHub for news e
 Preview links in comments only open on the computer that runs Levi. If GitHub does not accept the placeholder address
 `https://levi.invalid/webhook` for the app, set `LEVI_WEBHOOK_URL` to an address of yours that is public.
 
+## Jobs
+
+A job opens an address of the live app at certain times, for example `/api/cleanup` every night at 3:00. Add it under
+**Jobs** in the project's settings: every few minutes, hour, day or week, or with a cron expression. There you also see the
+last runs, and **Run now** tries a job at once.
+
+- A job has worked if the app answers with a status from 200 to 299 within 10 minutes. `LEVI_JOB_TIMEOUT_SECONDS` in
+  `infra/.env` changes that time. If a job fails, you get an [alert](SERVER.md#alerts).
+- Others can open the address too. To keep them out, add a production variable `CRON_SECRET` and deploy. Levi then sends
+  `Authorization: Bearer <its value>`, as Vercel does, and the app can turn away everyone else.
+- A job that is still running is not started a second time. If Levi was stopped when a job was due, the job runs once as
+  soon as Levi is back.
+- A new version replaces the old one after 10 seconds, and that also ends a job that is still running in it.
+
 ## Logs and metrics
 
 **Logs** shows what an app prints, a few seconds after it happens. Search finds text anywhere in a line, in any case. Lines

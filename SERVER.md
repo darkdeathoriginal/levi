@@ -263,6 +263,7 @@ Levi warns when
   request shows it.
 - the live version of an app is **down** for 2 minutes: it does not answer, or answers with 500 or above at its health path.
 - an app **keeps crashing**: it was restarted 3 times within 10 minutes.
+- a **[job](README.md#jobs)** fails, and again when it works.
 - the **disk** is 85% full. Levi clears build caches first. At 95% it does not start new builds, so that running apps are
   safe.
 - there is no **backup** from the last 36 hours, or none was copied to Google Drive in that time.

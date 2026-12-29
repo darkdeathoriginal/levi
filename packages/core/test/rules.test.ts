@@ -136,7 +136,7 @@ describe('domains', () => {
 });
 
 describe('routes', () => {
-  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, entryPoint: 'websecure', metricsHost: 'm.invalid', domainToken: 'token' };
+  const options = { domain: 'apps.test', dashboard: { host: 'levi.test', url: 'http://web:3000' }, dashboardUrl: 'https://levi.test', entryPoint: 'websecure', metricsHost: 'm.invalid', domainToken: 'token' };
   const shop: RoutedProject = {
     slug: 'shop',
     productionBranch: 'main',
@@ -183,6 +183,16 @@ describe('routes', () => {
     const health = Object.keys(http.routers).filter((r) => r.startsWith('health-'));
     expect(health).toEqual(['health-d1']);
     expect(http.routers['health-d1']).toMatchObject({ entryPoints: ['probe'], service: 'health-d1' });
+  });
+
+  it('has an entrance for jobs, where the app sees its own public address', () => {
+    const domains = [{ host: 'example.com', connectedAt: new Date() }];
+    const { http } = JSON.parse(renderRoutes([{ ...shop, domains }, { ...shop, slug: 'new', productionDeploymentId: null }], options).content);
+    expect(Object.keys(http.routers).filter((r) => r.startsWith('job-'))).toEqual(['job-d1']);
+    expect(http.routers['job-d1']).toMatchObject({ entryPoints: ['probe'], service: 'job-d1', middlewares: ['health', 'job-d1'] });
+    expect(http.middlewares['job-d1'].headers.customRequestHeaders).toEqual({ Host: 'example.com', 'X-Forwarded-Host': 'example.com', 'X-Forwarded-Proto': 'https' });
+    const local = JSON.parse(renderRoutes([shop], { ...options, dashboardUrl: 'http://levi.localhost:8080' }).content).http;
+    expect(local.middlewares['job-d1'].headers.customRequestHeaders).toMatchObject({ Host: 'shop.apps.test:8080', 'X-Forwarded-Proto': 'http' });
   });
 
   it('has a revision that depends only on the routes', () => {

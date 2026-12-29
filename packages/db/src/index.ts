@@ -4,6 +4,7 @@ import * as schema from './schema.ts';
 
 export * from './domains.ts';
 export * from './github.ts';
+export * from './jobs.ts';
 export * from './queries.ts';
 export * from './schema.ts';
 export * from './visits.ts';

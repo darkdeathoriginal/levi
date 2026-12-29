@@ -5,6 +5,7 @@ export * from './dockerfile.ts';
 export * from './domains.ts';
 export * from './env.ts';
 export * from './errors.ts';
+export * from './jobs.ts';
 export * from './naming.ts';
 export * from './previews.ts';
 export * from './routes.ts';

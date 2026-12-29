@@ -149,6 +149,43 @@ export const domains = pgTable(
   (t) => [index('domains_project').on(t.projectId)],
 );
 
+/** Addresses of live apps that Levi opens at certain times. */
+export const jobs = pgTable(
+  'jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    /** A cron expression with five parts, meant in this time zone. */
+    schedule: text('schedule').notNull(),
+    timeZone: text('time_zone').notNull(),
+    nextRunAt: time('next_run_at'),
+    /** Someone wants it to run now. The worker does it, then clears this. */
+    requestedAt: time('requested_at'),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('jobs_project').on(t.projectId), index('jobs_next').on(t.nextRunAt)],
+);
+
+export const jobRuns = pgTable(
+  'job_runs',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => jobs.id, { onDelete: 'cascade' }),
+    /** Started by a person, not by the schedule. */
+    isManual: boolean('is_manual').notNull(),
+    startedAt: time('started_at').notNull(),
+    finishedAt: time('finished_at'),
+    /** Why it failed. */
+    error: text('error'),
+  },
+  (t) => [index('job_runs_job').on(t.jobId, t.id)],
+);
+
 /** Pages that people looked at. Nothing in here says who they were. */
 export const pageViews = pgTable(
   'page_views',

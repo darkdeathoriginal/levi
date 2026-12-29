@@ -73,6 +73,7 @@ services:
       LEVI_TELEGRAM_CHAT: ${LEVI_TELEGRAM_CHAT:-}
       LEVI_TELEGRAM_API: ${LEVI_TELEGRAM_API:-https://api.telegram.org}
       LEVI_ANALYTICS_DAYS: ${LEVI_ANALYTICS_DAYS:-90}
+      LEVI_JOB_TIMEOUT_SECONDS: ${LEVI_JOB_TIMEOUT_SECONDS:-600}
     secrets: [master_key]
     volumes:
       - ${LEVI_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
