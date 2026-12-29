@@ -92,7 +92,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 | One deployment, while it is running | `shop-k3f9a2b7.apps.example.com` |
 | Latest on a branch | `shop-git-new-cart.apps.example.com` |
 
-Names are cut to the 63-character DNS label limit with a short hash. Previews send `X-Robots-Tag: noindex`.
+Names are cut to the 63-character DNS label limit with a short hash. Previews send `X-Robots-Tag: noindex`. With a preview password, the proxy asks the dashboard before every request to one (forward auth). A signed cookie opens a single address, and nobody gets in while the dashboard is away.
 
 ## Data model
 
@@ -143,7 +143,7 @@ Each phase ends with something you can use.
 
 **After that (done):** copies of the backups in Google Drive, and alerts for failed versions and for apps that are down or keep crashing.
 
-**Later:** passwords for previews, idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
+**Later:** idle previews that sleep and wake on request, CLI deploys, cron jobs, monorepo polish, more servers (this needs a registry and a scheduler).
 
 ## Updating
 

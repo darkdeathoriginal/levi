@@ -20,6 +20,7 @@ import {
   setAnalytics,
   setAutoPromote,
   setEnvVar,
+  setPreviewPassword,
   updateProject,
 } from '@levi/db';
 import { appManifest } from '@levi/github';
@@ -225,6 +226,15 @@ export async function removeDomainAction(slug: string, host: string): Promise<Fo
 
 export async function setAnalyticsAction(slug: string, on: boolean): Promise<FormState> {
   return finish(await attempt(async () => setAnalytics(server().db, (await projectBy(slug)).id, on)));
+}
+
+export async function savePreviewPasswordAction(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const state = await attempt(async () => setPreviewPassword(server().db, (await projectBy(slug)).id, text(form, 'password')), form);
+  return finish(state.error ? state : { saved: 'Saved. Everyone has to enter this password now.' });
+}
+
+export async function openPreviewsAction(slug: string): Promise<FormState> {
+  return finish(await attempt(async () => setPreviewPassword(server().db, (await projectBy(slug)).id, null)));
 }
 
 export async function deleteProjectAction(slug: string, _: FormState, form: FormData): Promise<FormState> {

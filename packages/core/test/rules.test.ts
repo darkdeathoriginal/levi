@@ -163,6 +163,21 @@ describe('routes', () => {
     expect(http.routers['host-shop--git--main-apps-test'].middlewares).toEqual(['noindex']);
   });
 
+  it('asks for the password at previews only', () => {
+    const domains = [{ host: 'example.com', connectedAt: new Date() }];
+    const open = renderRoutes([{ ...shop, domains }], options);
+    const locked = renderRoutes([{ ...shop, domains, previewPassword: 'stored' }, { ...shop, slug: 'other', productionDeploymentId: null }], options);
+    const { routers, middlewares } = JSON.parse(locked.content).http;
+    const asking = Object.keys(routers).filter((name) => routers[name].middlewares?.includes('password-shop'));
+    expect(asking).toEqual(['host-shop--d1-apps-test', 'host-shop--d2-apps-test', 'host-shop--d3-apps-test', 'host-shop--git--feature-apps-test', 'host-shop--git--main-apps-test']);
+    for (const name of asking) expect(routers[name].middlewares).toEqual(['noindex', 'uncached', 'password-shop']);
+    expect(middlewares['password-shop'].forwardAuth).toMatchObject({ address: 'http://web:3000/api/previews/check?project=shop', trustForwardHeader: false });
+    // The routes are readable for more programs than the database.
+    expect(locked.content).not.toContain('stored');
+    expect(open.content).not.toContain('forwardAuth');
+    expect(renderRoutes([{ ...shop, domains, previewPassword: 'stored' }], options).revision).not.toBe(open.revision);
+  });
+
   it('has an entrance to each live version for the worker only, which does not count as traffic', () => {
     const { http } = JSON.parse(renderRoutes([shop, { ...shop, slug: 'new', productionDeploymentId: null }], options).content);
     const health = Object.keys(http.routers).filter((r) => r.startsWith('health-'));

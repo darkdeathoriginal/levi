@@ -2,7 +2,7 @@
 
 import { useActionState } from 'react';
 import { BuildFields, Field, FormMessage } from '../../../../../components/fields.tsx';
-import { addDomainAction, deleteProjectAction, type FormState, saveEnvAction, updateProjectAction } from '../../../../actions.ts';
+import { addDomainAction, deleteProjectAction, type FormState, saveEnvAction, savePreviewPasswordAction, updateProjectAction } from '../../../../actions.ts';
 
 export function EnvForm({ slug }: { slug: string }) {
   const [state, submit, busy] = useActionState<FormState, FormData>(saveEnvAction.bind(null, slug), {});
@@ -48,6 +48,23 @@ export function DomainForm({ slug }: { slug: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="button button-primary" disabled={busy}>
           {busy ? 'Adding…' : 'Add domain'}
+        </button>
+        <FormMessage state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function PreviewPasswordForm({ slug, locked }: { slug: string; locked: boolean }) {
+  const [state, submit, busy] = useActionState<FormState, FormData>(savePreviewPasswordAction.bind(null, slug), {});
+  return (
+    <form action={submit} className="grid gap-3 p-5">
+      <Field label={locked ? 'New password' : 'Password'} hint="At least 8 characters. Note it down: it is never shown again.">
+        <input className="input max-w-sm font-mono" name="password" defaultValue={state.values?.password} autoComplete="off" autoCapitalize="none" spellCheck={false} />
+      </Field>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="button button-primary" disabled={busy}>
+          {busy ? 'Saving…' : locked ? 'Change password' : 'Turn on'}
         </button>
         <FormMessage state={state} />
       </div>

@@ -19,7 +19,9 @@ Levi is for code that you trust: your own, or that of your team.
 - **A build runs the code of its project**, including the install scripts of its packages, with that project's variables.
 - **Code from a fork** is only built after someone approves that commit. Read it first.
 - **Everyone who may sign in can manage every project.** There are no roles.
-- **Previews are public** to anyone with the address. Search engines are asked to leave them out.
+- **Previews are public** to anyone with the address, unless the project has a preview password. Search engines are asked to
+  leave them out. The password covers everything at a preview's address, but Cloudflare may still have files that it kept
+  before you set it: purge its cache if they matter.
 - **`infra/secrets/master.key` opens everything:** variables, the GitHub connection and the backups in Google Drive. Keep a
   copy in a safe place, and show it to nobody.
 

@@ -57,6 +57,13 @@
       "when": 1798276357576,
       "tag": "0007_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798550317450,
+      "tag": "0008_preview_password",
+      "breakpoints": true
     }
   ]
 }

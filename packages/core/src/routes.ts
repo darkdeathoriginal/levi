@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { type CustomDomain, slugOfHost } from './domains.ts';
 import { branchHost, containerName, deploymentHost, productionHost } from './naming.ts';
+import { PREVIEW_CHECK_PATH, UNLOCK_PATH } from './previews.ts';
 import { wantedDeployments, type DeploymentRef } from './rules.ts';
 import { VISIT_PATH, VISIT_SCRIPT_PATH } from './visits.ts';
 
@@ -12,6 +13,8 @@ export interface RoutedProject {
   productionDeploymentId: string | null;
   storage?: readonly string[];
   domains?: readonly CustomDomain[];
+  /** Whether the previews ask for a password. Only its presence counts here. */
+  previewPassword?: string | null;
   deployments: readonly DeploymentRef[];
 }
 
@@ -25,9 +28,9 @@ export interface RouteFile {
 
 /** Every public hostname and the deployment behind it. If two ever collide, a project's own name wins, then a domain. */
 export function hostnames(projects: readonly RoutedProject[], domain: string) {
-  const hosts = new Map<string, { deploymentId: string; production: boolean }>();
-  const add = (host: string, deploymentId: string, production: boolean) => {
-    if (!hosts.has(host)) hosts.set(host, { deploymentId, production });
+  const hosts = new Map<string, { deploymentId: string; production: boolean; lockedBy?: string }>();
+  const add = (host: string, deploymentId: string, production: boolean, lockedBy?: string) => {
+    if (!hosts.has(host)) hosts.set(host, { deploymentId, production, lockedBy });
   };
   const live = projects.map((p) => ({ ...p, wanted: wantedDeployments(p.deployments, p.productionDeploymentId, !!p.storage?.length) }));
   const running = live.filter((p) => p.wanted.some((d) => d.id === p.productionDeploymentId));
@@ -35,11 +38,12 @@ export function hostnames(projects: readonly RoutedProject[], domain: string) {
   for (const p of running) for (const { host } of p.domains ?? []) add(host, p.productionDeploymentId!, true);
   for (const p of live) {
     const newest = new Map<string, DeploymentRef>();
+    const lockedBy = p.previewPassword ? p.slug : undefined;
     for (const d of p.wanted) {
-      add(deploymentHost(p.slug, d.id, domain), d.id, false);
+      add(deploymentHost(p.slug, d.id, domain), d.id, false, lockedBy);
       newest.set(d.branch, d); // `wanted` is sorted oldest first
     }
-    for (const [branch, d] of newest) add(branchHost(p.slug, branch, domain), d.id, false);
+    for (const [branch, d] of newest) add(branchHost(p.slug, branch, domain), d.id, false, lockedBy);
   }
   return hosts;
 }
@@ -82,9 +86,9 @@ export function renderRoutes(
       service: 'levi-dashboard',
       priority: 10_000,
     },
-    // At the address of every app, so that a browser sees it as a part of the app. Only these two paths lead there.
+    // At the address of every app, so that a browser sees it as a part of the app. Only these paths lead there.
     'levi-visits': {
-      rule: `Path(\`${VISIT_SCRIPT_PATH}\`) || Path(\`${VISIT_PATH}\`)`,
+      rule: `Path(\`${VISIT_SCRIPT_PATH}\`) || Path(\`${VISIT_PATH}\`) || Path(\`${UNLOCK_PATH}\`)`,
       entryPoints: [entryPoint],
       service: 'levi-dashboard',
       priority: 9_500,
@@ -111,14 +115,31 @@ export function renderRoutes(
       ...certificate(host),
     };
   }
+  const middlewares: Record<string, unknown> = {
+    health: { headers: { customResponseHeaders: { [HEALTH_HEADER]: '1' } } },
+    noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } },
+    // Otherwise Cloudflare would keep files of a locked preview, and give them to everyone.
+    uncached: { headers: { customResponseHeaders: { 'CDN-Cache-Control': 'no-store', 'Cloudflare-CDN-Cache-Control': 'no-store' } } },
+    'domain-check': { headers: { customResponseHeaders: { [DOMAIN_CHECK_HEADER]: domainToken } } },
+  };
   const hosts = hostnames(projects, domain);
-  for (const [host, { deploymentId, production }] of [...hosts].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  for (const [host, { deploymentId, production, lockedBy }] of [...hosts].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const service = `app-${deploymentId}`;
+    if (lockedBy) {
+      // Without an answer from the dashboard, nobody gets in.
+      middlewares[`password-${lockedBy}`] = {
+        forwardAuth: {
+          address: `${dashboard.url}${PREVIEW_CHECK_PATH}?project=${lockedBy}`,
+          trustForwardHeader: false,
+          authRequestHeaders: ['Cookie'],
+        },
+      };
+    }
     routers[`host-${routerKey(host)}`] = {
       rule: `Host(\`${host}\`)`,
       entryPoints: [entryPoint],
       service,
-      ...(production ? {} : { middlewares: ['noindex'] }),
+      ...(production ? {} : { middlewares: ['noindex', ...(lockedBy ? ['uncached', `password-${lockedBy}`] : [])] }),
       ...certificate(host),
     };
     services[service] = {
@@ -133,17 +154,8 @@ export function renderRoutes(
       loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }], passHostHeader: false },
     };
   }
-  const revision = createHash('sha256').update(JSON.stringify([routers, services])).digest('hex').slice(0, 16);
+  const revision = createHash('sha256').update(JSON.stringify([routers, services, middlewares])).digest('hex').slice(0, 16);
   const probeHost = `rev-${revision}.levi.invalid`;
   routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: 'noop@internal' };
-  const http = {
-    routers,
-    services,
-    middlewares: {
-      health: { headers: { customResponseHeaders: { [HEALTH_HEADER]: '1' } } },
-      noindex: { headers: { customResponseHeaders: { 'X-Robots-Tag': 'noindex' } } },
-      'domain-check': { headers: { customResponseHeaders: { [DOMAIN_CHECK_HEADER]: domainToken } } },
-    },
-  };
-  return { revision, probeHost, content: `${JSON.stringify({ http }, null, 2)}\n` };
+  return { revision, probeHost, content: `${JSON.stringify({ http: { routers, services, middlewares } }, null, 2)}\n` };
 }

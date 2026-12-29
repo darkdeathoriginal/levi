@@ -5,9 +5,9 @@ import { PageHeader } from '../../../../../components/page-header.tsx';
 import { timeAgo } from '../../../../../lib/format.ts';
 import { loadProject } from '../../../../../lib/load.ts';
 import { server } from '../../../../../lib/server.ts';
-import { deleteEnvAction } from '../../../../actions.ts';
+import { deleteEnvAction, openPreviewsAction } from '../../../../actions.ts';
 import { Domains } from './domains.tsx';
-import { DeleteForm, EnvForm, SettingsForm } from './forms.tsx';
+import { DeleteForm, EnvForm, PreviewPasswordForm, SettingsForm } from './forms.tsx';
 
 export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const project = await loadProject((await params).slug);
@@ -24,6 +24,26 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
       </div>
       <AutoRefresh active={domains.some((d) => !d.connectedAt || d.problem)} every={4_000} />
       <Domains project={project} domains={domains} />
+      <section aria-labelledby="previews">
+        <h2 id="previews" className="text-base font-semibold">Preview password</h2>
+        <p className="mt-1 mb-3 text-sm text-muted">
+          Visitors enter it once for each preview address, and stay in for 30 days. The live version and its domains stay open to everyone.
+        </p>
+        <div className="panel">
+          {project.previewPassword && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 pt-5 text-sm">
+              <span className="inline-flex flex-1 items-center gap-2">
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-good" />
+                Previews need a password
+              </span>
+              <ActionButton action={openPreviewsAction.bind(null, project.slug)} className="text-sm text-bad hover:underline" label="Turn off the preview password">
+                Turn off
+              </ActionButton>
+            </div>
+          )}
+          <PreviewPasswordForm key={String(!!project.previewPassword)} slug={project.slug} locked={!!project.previewPassword} />
+        </div>
+      </section>
       <section aria-labelledby="env">
         <h2 id="env" className="text-base font-semibold">Environment variables</h2>
         <p className="mt-1 mb-3 text-sm text-muted">

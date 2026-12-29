@@ -40,6 +40,8 @@ export const projects = pgTable('projects', {
   autoPromote: boolean('auto_promote').notNull().default(true),
   /** Whether visitors of the live version are counted. */
   analytics: boolean('analytics').notNull().default(false),
+  /** What proves the password of the previews, never the password itself. Without it, they are open to everyone. */
+  previewPassword: text('preview_password'),
   /** What is live. Promote and rollback only move this. */
   productionDeploymentId: text('production_deployment_id').references((): AnyPgColumn => deployments.id, {
     onDelete: 'set null',

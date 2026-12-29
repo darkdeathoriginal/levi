@@ -15,6 +15,7 @@ import {
   normalizeRootDir,
   parseFolders,
   pausesAutoPromote,
+  protectPassword,
   type RepoUrlOptions,
   shouldAutoPromote,
 } from '@levi/core';
@@ -539,6 +540,13 @@ export async function failPromotion(db: Db, projectId: string, target: Deploymen
 
 export async function setAutoPromote(db: Db, projectId: string, autoPromote: boolean): Promise<void> {
   await db.update(projects).set({ autoPromote }).where(eq(projects.id, projectId));
+}
+
+/** Locks the previews of a project, or opens them again. Whoever entered an older password has to enter the new one. */
+export async function setPreviewPassword(db: Db, projectId: string, password: string | null): Promise<void> {
+  const previewPassword = password === null ? null : await protectPassword(password);
+  await db.update(projects).set({ previewPassword }).where(eq(projects.id, projectId));
+  await wakeWorker(db);
 }
 
 export async function requestProjectDeletion(db: Db, projectId: string): Promise<void> {

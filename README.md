@@ -80,6 +80,11 @@ choose the repositories. No keys have to be copied. From then on:
 
 Previews use the preview variables, so they cannot be made live. Merge the code instead.
 
+Everyone who has the address of a preview can open it. To change that, set a **Preview password** in the project's settings.
+Visitors then enter it once for each preview address, and stay in for 30 days or until you change it. Everything at these
+addresses is locked, so other services, such as payment webhooks, cannot reach a preview either. The live version and its
+domains stay open.
+
 On your own computer, GitHub cannot reach Levi. Levi then asks GitHub for news every ten seconds, so no tunnel is needed.
 Preview links in comments only open on the computer that runs Levi. If GitHub does not accept the placeholder address
 `https://levi.invalid/webhook` for the app, set `LEVI_WEBHOOK_URL` to an address of yours that is public.
