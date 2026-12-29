@@ -21,6 +21,7 @@ case $command in
     else
       echo "No copies off this server. \"levi offsite setup\" changes that"
     fi
+    "$here/security.sh" || echo "Security: the check did not work"
     ;;
   server-logs)
     compose logs --tail 100 --follow "${@:2}"
@@ -30,7 +31,7 @@ case $command in
     cat <<'HELP'
 
 On this server also:
-  status                show Levi's services, the disk and the newest backup
+  status                show Levi's services, the disk, the newest backup and security
   server-logs [name]    follow the logs of Levi itself: worker, web, traefik or postgres
   alerts setup          send alerts to you with Telegram
   alerts test           send a test message

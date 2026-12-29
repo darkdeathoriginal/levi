@@ -131,7 +131,7 @@ on the server; `levi data delete <volume>` removes it for good.
 | Command | Does |
 |---|---|
 | `levi login you@example.com` | Allows someone and prints a sign-in link |
-| `levi status` | Shows the services, the disk and the newest backup |
+| `levi status` | Shows the services, the disk, the newest backup and [what strangers could reach](#security-of-the-server) |
 | `levi server-logs worker` | Follows the log of Levi itself |
 | `levi data` | Shows the lasting folders of apps, copies files in, and deletes old ones |
 | `levi alerts setup` | Sends alerts to you with Telegram |
@@ -153,6 +153,33 @@ levi update --untested
 
 GitHub does not run the tests of a fork until you turn them on under **Actions** there. Levi also cannot see them if the
 repository is private. It then says so, and installs the version.
+
+## Security of the server
+
+`levi status` also looks at the server itself, and names what strangers could use to get in. It only looks, and changes
+nothing.
+
+**SSH accepts passwords.** Programs all over the internet guess them day and night. Use a key instead: put yours in
+`~/.ssh/authorized_keys`, and sign in with it once from a new terminal. Only then turn passwords off, and keep the old
+terminal open until a new one works:
+
+```sh
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-keys-only.conf
+sshd -t && systemctl reload ssh
+```
+
+**Programs that the whole internet can reach.** Behind a tunnel, visitors need no open port, but anyone who finds the address
+of the server gets to these programs directly, past Cloudflare. For each of them:
+
+- Let it listen on `127.0.0.1` only. For a container, that is `127.0.0.1:3000:3000` instead of `3000:3000`.
+- Or close its port with a firewall such as `ufw`. That does not work for the ports of containers, because Docker leads them
+  past it. Containers that use a program of the server need a rule that lets them in.
+- Or, if it is meant to be open, note it in `/opt/levi/infra/.env`: `LEVI_OPEN_PORTS=25,3000`. It is then left out.
+
+Levi knows the firewall of the server, but not one at your provider, which may close more. It looks at TCP only, and if it
+does not understand a rule, it counts the port as open.
+
+**Updates wait for a restart.** Some only work once the server has restarted. Levi and its apps come back by themselves.
 
 ## Memory
 
