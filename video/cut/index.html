@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Levi: The cut</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="film"></div>
+    <script src="timing.js"></script>
+    <script src="motion.js"></script>
+    <script src="ui.js"></script>
+    <script src="film.js"></script>
+    <script src="scenes/push.js"></script>
+    <script src="scenes/open.js"></script>
+    <script src="scenes/fail.js"></script>
+    <script src="scenes/back.js"></script>
+    <script src="scenes/previews.js"></script>
+    <script src="scenes/watch.js"></script>
+    <script src="scenes/close.js"></script>
+    <script>
+      // Plays in a loop for a quick look, without sound. Click to start again; add #12.5 to stand still at a second.
+      const stage = document.getElementById('film');
+      globalThis.ready = Promise.all(['Geist', 'GeistMono'].flatMap((f) => [400, 500, 600].map((w) => document.fonts.load(`${w} 40px ${f}`)))).then(() => FILM.mount(stage));
+      ready.then(() => {
+        if (location.hash === '#render') return;
+        const fit = () => (stage.style.transform = `scale(${Math.min(innerWidth / 1920, innerHeight / 1080)})`);
+        fit();
+        onresize = fit;
+        const still = parseFloat(location.hash.slice(1));
+        if (!Number.isNaN(still)) return FILM.seek(still);
+        let start = performance.now();
+        onclick = () => (start = performance.now());
+        requestAnimationFrame(function next(now) {
+          FILM.seek((Math.max(0, now - start) / 1000) % T.length);
+          requestAnimationFrame(next);
+        });
+      });
+    </script>
+  </body>
+</html>

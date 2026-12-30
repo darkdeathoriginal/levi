@@ -1,0 +1,96 @@
+/* The dashboard's own colours, from apps/web/src/app/globals.css (dark), and its fonts. */
+@font-face { font-family: Geist; font-weight: 100 900; src: url('../../apps/web/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2'); }
+@font-face { font-family: GeistMono; font-weight: 100 900; src: url('../../apps/web/node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2'); }
+:root {
+  --page: #000; --panel: #0a0a0a; --raised: #141414; --hover: #1c1c1c; --line: #2a2a2a; --line-strong: #404040;
+  --ink: #ededed; --on-ink: #0a0a0a; --muted: #a0a0a0; --link: #5cabff;
+  --good: #5fc77d; --wait: #f2ad4b; --bad: #ff7078; --cape: #2f4a3c; --series-1: #338ced; --series-2: #e76624;
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; }
+body { height: 100vh; overflow: hidden; background: #000; }
+#film {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: #000; color: var(--ink);
+  font-family: Geist, sans-serif; -webkit-font-smoothing: antialiased; transform-origin: 0 0;
+}
+.scene, .fill { position: absolute; inset: 0; }
+.scene { background: #000; }
+.scene::before { content: ''; position: absolute; inset: 0; background: radial-gradient(60% 70% at var(--glow, 50% 50%), #0d100e, #000); }
+.abs { position: absolute; left: 0; top: 0; }
+.row { display: flex; align-items: center; }
+.between { justify-content: space-between; }
+.grow { flex: 1; min-width: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: GeistMono, monospace; letter-spacing: 0; }
+.medium { font-weight: 500; }
+.semi { font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; }
+.blade { background: #fff; visibility: hidden; }
+
+/* Type */
+.line { position: absolute; white-space: nowrap; font-weight: 600; letter-spacing: -0.045em; line-height: 1.16; color: #fff; display: flex; gap: 0.24em; }
+.line .word { display: inline-block; will-change: transform; }
+.line.big { font-size: 112px; }
+.line.mid { font-size: 88px; }
+.line.sub { font-size: 34px; font-weight: 400; letter-spacing: -0.02em; color: var(--muted); }
+
+/* Parts of the dashboard. 1em is the 14 pixels of its text. */
+.ui { font-size: 26px; line-height: 1.43; }
+.ui .small { font-size: 0.93em; }
+.panel { position: absolute; left: 0; top: 0; border: 1.5px solid var(--line); background: var(--panel); border-radius: 16px; overflow: hidden; }
+.lift { box-shadow: 0 60px 120px -30px #000, 0 0 0 1px #0004; }
+.icon { width: 1.14em; height: 1.14em; flex: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.dot { width: 0.57em; height: 0.57em; border-radius: 50%; flex: none; }
+.state { display: inline-flex; align-items: center; gap: 0.57em; white-space: nowrap; }
+.live { display: inline-block; border: 1.5px solid #5fc77d80; border-radius: 99em; padding: 0 0.62em; font-size: 0.86em; line-height: 1.6; font-weight: 500; color: var(--good); }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 0.43em; height: 2.29em; padding: 0 0.86em; border: 1.5px solid var(--line-strong); border-radius: 0.43em; background: var(--panel); font-weight: 500; white-space: nowrap; }
+.button.primary { border-color: transparent; background: var(--ink); color: var(--on-ink); }
+.input { display: flex; align-items: center; height: 2.29em; padding: 0 0.72em; border: 1.5px solid var(--line-strong); border-radius: 0.43em; background: var(--panel); }
+.log { font-family: GeistMono, monospace; letter-spacing: 0; white-space: pre; }
+.pointer { position: absolute; left: 0; top: 0; width: 46px; height: 46px; filter: drop-shadow(0 6px 10px #0009); }
+
+/* The window of a browser */
+.window { position: absolute; left: 0; top: 0; border: 1.5px solid var(--line-strong); border-radius: 16px; overflow: hidden; background: var(--raised); display: flex; flex-direction: column; }
+.window .bar { flex: none; height: 2.6em; display: flex; align-items: center; gap: 0.9em; padding: 0 0.9em; border-bottom: 1.5px solid var(--line); }
+.window .lights { display: flex; gap: 0.36em; }
+.window .lights i { width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--line-strong); }
+.window .address { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 0.5em; height: 1.75em; border-radius: 0.43em; background: #000; color: var(--ink); font-size: 0.93em; white-space: nowrap; }
+.window .address .icon { width: 0.9em; height: 0.9em; color: var(--muted); }
+.window .page { position: relative; flex: 1; overflow: hidden; }
+
+/* The shop that is deployed: somebody's app, so it has colours of its own. */
+.shop { --paper: #f3eee4; --tile: #e6decf; --text: #1f1b16; --soft: #7d7466; --accent: #c4532d; position: absolute; inset: 0; background: var(--paper); color: var(--text); padding: 1em 1.4em; display: flex; flex-direction: column; }
+.shop.night { --paper: #1b1a22; --tile: #2a2834; --text: #f3eee4; --soft: #a49eb0; --accent: #f09a6c; }
+.shop nav { display: flex; align-items: center; justify-content: space-between; font-size: 0.86em; }
+.shop nav b { font-size: 1.5em; letter-spacing: -0.05em; }
+.shop nav span { color: var(--soft); margin-left: 1.3em; }
+.shop .hero { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.4em; margin-top: 0.8em; }
+.shop .tile { background: var(--tile); border-radius: 0.7em; display: grid; place-items: center; min-height: 0; overflow: hidden; }
+.shop .tile svg { width: 72%; height: 78%; }
+.shop .about { align-self: center; }
+.shop .about h3 { font-size: 1.9em; font-weight: 600; letter-spacing: -0.045em; line-height: 1.1; }
+.shop .about p { color: var(--soft); margin-top: 0.3em; }
+.shop .note { display: inline-flex; align-items: center; gap: 0.5em; margin-top: 0.9em; padding: 0.3em 0.7em; border-radius: 0.4em; background: var(--tile); font-size: 0.86em; font-weight: 500; white-space: nowrap; }
+.shop .buy { display: block; width: fit-content; margin-top: 0.9em; padding: 0.45em 1.1em; border-radius: 0.5em; background: var(--text); color: var(--paper); font-weight: 500; white-space: nowrap; }
+.shop .grid { height: 27%; margin-top: 1em; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9em; }
+
+/* The whole dashboard: 1280 by 800, as in the pictures of the README */
+.dash { position: absolute; left: 0; top: 0; width: 91.43em; height: 57.14em; border: 1.5px solid var(--line-strong); border-radius: 1em; background: var(--page); overflow: hidden; display: flex; }
+.dash aside { width: 17.1em; border-right: 1.5px solid var(--line); padding: 0.86em; display: flex; flex-direction: column; gap: 0.86em; }
+.dash .item { display: flex; align-items: center; gap: 0.72em; height: 2.29em; padding: 0 0.57em; border-radius: 0.43em; color: var(--muted); }
+.dash .item.on { background: var(--hover); color: var(--ink); font-weight: 500; }
+.dash main { flex: 1; min-width: 0; }
+.dash .crumbs { height: 3.4em; border-bottom: 1.5px solid var(--line); display: flex; align-items: center; gap: 0.7em; padding: 0 1.7em; }
+.dash .body { padding: 1.9em 1.7em; }
+.box { border: 1.5px solid var(--line); border-radius: 0.57em; background: var(--panel); }
+.figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5px; background: var(--line); overflow: hidden; }
+.figures > div { background: var(--panel); padding: 1.14em; }
+.figure b { display: block; font-size: 1.43em; font-weight: 600; margin: 0.15em 0 0.05em; letter-spacing: -0.02em; white-space: nowrap; }
+.figure b small { font-size: 0.7em; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.deploys > div { display: grid; grid-template-columns: minmax(0, 1fr) 9em 8em 2em; gap: 1.14em; align-items: center; padding: 0.86em 1.14em; }
+.deploys > div + div { border-top: 1.5px solid var(--line); }
+.source { display: flex; align-items: center; gap: 0.43em; color: var(--muted); margin-top: 0.15em; white-space: nowrap; }
+.source .icon { width: 1em; height: 1em; }
+.source .mono { font-size: 0.93em; }
+.link { color: var(--link); text-decoration: underline; text-decoration-color: #5cabff66; text-underline-offset: 0.2em; }
+svg text { font-family: Geist, sans-serif; }
