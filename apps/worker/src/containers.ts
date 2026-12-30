@@ -7,10 +7,22 @@ import { Agent } from 'node:http';
 import { hostname } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { inspect } from 'node:util';
 import type { Config } from './config.ts';
 
 const LABEL = 'levi.managed';
 const DEPLOYMENT_LABEL = 'levi.deployment';
+
+/**
+ * Keeps connections to Docker open. Before each request docker-modem turns its options into text for a debug message,
+ * also when nobody asked for it. Without a short answer here, that text has every open connection in it: with 18 apps
+ * that was a million characters each time, and it kept the processor busy all day.
+ */
+export class DockerAgent extends Agent {
+  [inspect.custom](): string {
+    return 'DockerAgent';
+  }
+}
 
 export interface AppContainer {
   id: string;
@@ -61,7 +73,7 @@ function demux(data: Buffer): string {
 export class Containers {
   // Reuses connections. The worker asks Docker something every few seconds, and on Docker Desktop each new
   // connection is expensive.
-  readonly #docker = new Docker({ agent: new Agent({ keepAlive: true, maxFreeSockets: 4 }) } as Docker.DockerOptions);
+  readonly #docker = new Docker({ agent: new DockerAgent({ keepAlive: true, maxFreeSockets: 4 }) } as Docker.DockerOptions);
   readonly #config: Config;
 
   constructor(config: Config) {
