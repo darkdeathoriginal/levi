@@ -272,6 +272,16 @@ it('fits on a phone', async () => {
   // The sections are at the bottom there.
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Overview' }).click();
   await page.waitForURL(projectUrl);
+  await page.goto(stack.dashboardUrl);
+  // The state of each project is at the right of its name, however long the name or the address is.
+  const ends = await page.locator('main li').evaluateAll((rows) =>
+    rows.map((row) => {
+      const [outer, state] = [row, row.lastElementChild!].map((e) => e.getBoundingClientRect());
+      return [Math.round(outer!.right - state!.right), Math.round(state!.top - outer!.top) < 20];
+    }),
+  );
+  expect(ends.length).toBeGreaterThan(0);
+  expect(ends).toEqual(ends.map(() => [16, true]));
   await page.setViewportSize({ width: 1280, height: 800 });
 });
 
