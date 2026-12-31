@@ -17,6 +17,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -217,6 +218,50 @@ it('accepts signed webhooks only, and each of them once', async () => {
   const last = await pushEvent('trunk');
   await waitFor('the event', async () => (await db.select().from(githubEvents).where(eq(githubEvents.id, last.guid)))[0]?.handledAt);
   expect((await all()).length).toBe(before + 1);
+});
+
+it('does not read an endless message from a stranger', async () => {
+  // Without a length in advance, the limit has to count while it reads.
+  const sent = await new Promise<{ status?: number; bytes: number }>((resolve) => {
+    let bytes = 0;
+    const options = { host: '127.0.0.1', port: stack.port, method: 'POST', path: '/api/github/webhook', headers: { host: new URL(stack.dashboardUrl).hostname, 'transfer-encoding': 'chunked' }, agent: false };
+    const request = http.request(options, (response) => {
+      response.resume();
+      resolve({ status: response.statusCode, bytes });
+      request.destroy();
+    });
+    request.on('error', () => resolve({ bytes }));
+    const part = Buffer.alloc(1_000_000);
+    const more = () => {
+      if (request.destroyed) return;
+      if (bytes >= 60_000_000) return void request.end();
+      bytes += part.length;
+      if (request.write(part)) setImmediate(more);
+      else request.once('drain', more);
+    };
+    more();
+  });
+  expect(sent.status).toBe(413);
+  expect(sent.bytes).toBeLessThan(60_000_000);
+});
+
+it('does not let one of the apps connect Levi to a GitHub app of a stranger', async () => {
+  // Scripts of an app cannot write this address's cookies, but those of the whole domain.
+  const before = await db.select().from(githubApps);
+  const { hostname } = new URL(stack.dashboardUrl);
+  const context = page.context();
+  await context.addCookies([{ name: 'levi-github-state', value: 'planted', domain: `.${hostname}`, path: '/github' }]);
+  await page.goto(`${stack.dashboardUrl}/github/created?code=abc&state=planted`);
+  // "failed" would mean that it went on to ask GitHub for the stranger's app.
+  expect(new URL(page.url()).searchParams.get('error')).toBe('state');
+  expect(await db.select().from(githubApps)).toEqual(before);
+  await context.clearCookies({ name: 'levi-github-state' });
+});
+
+it('does not tell strangers which projects exist', async () => {
+  const { hostname } = new URL(stack.dashboardUrl);
+  const [real, madeUp] = await Promise.all([slug, 'made-up'].map((name) => get(hostname, `/api/previews/check?project=${name}`)));
+  expect(real!.status).toBe(madeUp!.status);
 });
 
 let featureId: string;

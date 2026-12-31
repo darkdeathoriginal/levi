@@ -1,5 +1,6 @@
 import { recordEvent } from '@levi/db';
 import { isSignedBy, readEvent } from '@levi/github';
+import { readBody } from '../../../../lib/read-body.ts';
 import { server } from '../../../../lib/server.ts';
 
 /** GitHub sends at most 25 MB. */
@@ -10,8 +11,8 @@ export async function POST(request: Request) {
   const { db, githubApp, githubUrl } = server();
   const app = await githubApp();
   if (!app) return new Response('GitHub is not connected', { status: 404 });
-  if (!(Number(request.headers.get('content-length')) <= MAX_BYTES)) return new Response('Too large', { status: 413 });
-  const body = Buffer.from(await request.arrayBuffer());
+  const body = await readBody(request, MAX_BYTES);
+  if (!body) return new Response('Too large', { status: 413 });
   if (!isSignedBy(app.webhookSecret, body, request.headers.get('x-hub-signature-256'))) {
     return new Response('Wrong signature', { status: 401 });
   }

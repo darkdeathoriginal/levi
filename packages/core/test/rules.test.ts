@@ -247,6 +247,6 @@ describe('routes', () => {
 
   it('always serves the dashboard, above any app', () => {
     const { http } = JSON.parse(renderRoutes([], options).content);
-    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`)', priority: 10_000, entryPoints: ['websecure'] });
+    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`) && !PathPrefix(`/api/previews/check`)', priority: 10_000, entryPoints: ['websecure'] });
   });
 });

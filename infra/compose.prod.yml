@@ -29,7 +29,7 @@ services:
       - --certificatesResolvers.domains.acme.storage=/certs/domains.json
       - --certificatesResolvers.domains.acme.caServer=${LEVI_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
       - --certificatesResolvers.domains.acme.httpChallenge.entryPoint=web
-      - --entryPoints.probe.address=:8082 # for the worker, not published
+      - --entryPoints.probe.address=levi-proxy:8082 # for the worker: a name on "control", so apps cannot reach it
       - --providers.file.directory=/routes
       - --providers.file.watch=true
       - --providers.providersThrottleDuration=200ms

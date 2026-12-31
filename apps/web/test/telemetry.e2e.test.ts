@@ -146,9 +146,8 @@ it('keeps the stores and the counters away from apps and strangers', async () =>
     docker('exec', containerName(deploymentId), 'node', '-e', `fetch('${url}',{signal:AbortSignal.timeout(3000)}).then(async r=>console.log(r.status,(await r.text()).slice(0,200)),()=>console.log('closed'))`);
   expect(await fromApp('http://logs:9428/health')).toBe('closed');
   expect(await fromApp('http://metrics:8428/health')).toBe('closed');
-  const counters = await fromApp('http://levi-traefik-1:8082/metrics');
-  expect(counters).toMatch(/^404/);
-  expect(counters).not.toContain('traefik_');
+  expect(await fromApp('http://levi-traefik-1:80/metrics')).toMatch(/^404/); // the check itself works
+  expect(await fromApp('http://levi-traefik-1:8082/metrics')).toBe('closed');
 });
 
 it('draws traffic, errors, response times, processor and memory', async () => {

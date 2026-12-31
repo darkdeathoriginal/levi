@@ -14,6 +14,12 @@ function number(name: string, fallback: number): number {
   return value;
 }
 
+function addresses(name: string, fallback: string): string {
+  const value = process.env[name] || fallback;
+  if (!/^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)$/.test(value)) throw new Error(`${name} must be the first two numbers of private addresses, such as 10.213`);
+  return value;
+}
+
 export function loadConfig() {
   const masterKey = parseMasterKey(readFileSync(required('LEVI_MASTER_KEY_FILE'), 'utf8'));
   const derived = (use: string) => createHmac('sha256', masterKey).update(use).digest('hex').slice(0, 40);
@@ -22,7 +28,7 @@ export function loadConfig() {
     masterKey,
     logsUrl: required('LEVI_LOGS_URL'),
     metricsUrl: required('LEVI_METRICS_URL'),
-    // Apps share a network with Traefik, so the name has to be one they cannot guess.
+    // Apps can reach Traefik, so the name has to be one they cannot guess.
     metricsHost: `${derived('traefik metrics')}.levi.invalid`,
     /** Not a secret. It only differs between two installations of Levi. */
     domainToken: derived('domain check'),
@@ -37,7 +43,8 @@ export function loadConfig() {
     routesDir: required('LEVI_ROUTES_DIR'),
     workDir: required('LEVI_WORK_DIR'),
     proxyUrl: new URL(required('LEVI_PROXY_URL')),
-    appsNetwork: required('LEVI_APPS_NETWORK'),
+    /** Each app gets a network of its own with addresses that start like this. */
+    appsAddresses: addresses('LEVI_APPS_ADDRESSES', '10.213'),
     allowFileRepos: process.env.LEVI_ALLOW_FILE_REPOS === '1',
     buildSlots: number('LEVI_BUILD_SLOTS', 1),
     /** Limit for all builds together: it is set on the one BuildKit container. */

@@ -334,7 +334,7 @@ describe('isolation', () => {
       PidsLimit: 256,
       RestartPolicy: { Name: 'unless-stopped' },
     });
-    expect(Object.keys(info.NetworkSettings.Networks)).toEqual(['levi_apps']);
+    expect(Object.keys(info.NetworkSettings.Networks)).toEqual([`levi_net_${id}`]);
     expect(info.HostConfig.Binds ?? []).toEqual([]);
 
     const [postgres] = JSON.parse(await docker('inspect', 'levi-postgres-1'));
@@ -345,7 +345,7 @@ describe('isolation', () => {
         s.on('connect', () => { console.log('open'); process.exit(); });
         s.on('timeout', () => { console.log('closed'); process.exit(); });
         s.on('error', () => { console.log('closed'); process.exit(); });`);
-    expect(await connectTo('levi-traefik-1', 80)).toBe('open'); // the check itself works
+    expect(await connectTo('levi-traefik-1', 80)).toBe('open'); // the check itself works, and Traefik is in its network
     expect(await connectTo(address, 5432)).toBe('closed');
     expect(await connectTo('postgres', 5432)).toBe('closed');
   });

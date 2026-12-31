@@ -36,6 +36,8 @@ export class Control {
   /** When each replaced container was first seen as no longer needed. */
   readonly #retired = new Map<string, number>();
   readonly #warned = new Set<string>();
+  /** Tried to give these a network of their own. Not again and again if it does not work. */
+  readonly #moved = new Set<string>();
   /** Deployments this worker is building right now. */
   readonly inProgress = new Map<string, AbortController>();
   #queue: Promise<unknown> = Promise.resolve();
@@ -178,23 +180,34 @@ export class Control {
 
   async #sync(): Promise<void> {
     // Before the database: a version may start meanwhile, and its container must not look like one of a build.
-    const present = await this.#containers.list();
+    const present: AppContainer[] = [];
+    for (const c of await this.#containers.list()) {
+      // Apart from builds, only this queue replaces containers, so nothing is working on it now.
+      if (c.leftover && !this.inProgress.has(c.deploymentId)) await this.#containers.remove(c.id);
+      else if (!c.leftover) present.push(c);
+    }
+    await this.#containers.networks.connectProxy();
     const everything = await loadEverything(this.#db);
     const active = everything.filter((p) => !p.deletedAt);
     const wanted = new Set<string>();
 
     const running = new Set(present.filter((c) => c.running).map((c) => c.deploymentId));
+    const shared = new Set(present.filter((c) => c.running && !c.isolated).map((c) => c.deploymentId));
     const tags = await this.#containers.imageTags();
     for (const project of active) {
       for (const deployment of wantedDeployments(project.deployments, project.productionDeploymentId, project.storage.length > 0)) {
         wanted.add(deployment.id);
         // Without an image, a new build of the same commit is on its way, or has failed.
-        if (running.has(deployment.id) || !deployment.image) continue;
+        const moves = shared.has(deployment.id) && !this.#moved.has(deployment.id);
+        if ((running.has(deployment.id) && !moves) || !deployment.image) continue;
+        if (moves) this.#moved.add(deployment.id);
+        // It runs, so its image is only missing by name.
+        if (moves && !tags.has(deployment.image)) continue;
         if (!tags.has(deployment.image)) {
           await this.#rebuild(project, deployment);
           continue;
         }
-        console.log(`${project.slug}: ${deployment.id} should be running; starting it`);
+        console.log(`${project.slug}: ${deployment.id} ${moves ? 'gets a network of its own' : 'should be running; starting it'}`);
         try {
           await this.#start(project, deployment, this.#signal);
         } catch (error) {
@@ -206,6 +219,7 @@ export class Control {
 
     await this.#publish(everything);
     await this.#stopUnneeded(present, everything.flatMap((p) => p.deployments), wanted);
+    await this.#containers.networks.removeUnused(new Set([...present.map((c) => c.deploymentId), ...wanted, ...this.inProgress.keys()]));
 
     for (const project of active) {
       const keep = imagesToKeep(project.deployments, project.productionDeploymentId, this.#config.keepImages);

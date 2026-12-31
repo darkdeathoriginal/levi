@@ -85,7 +85,8 @@ export function renderRoutes(
   const routers: Record<string, unknown> = {
     // A high priority, so no app can ever take the dashboard's address.
     'levi-dashboard': {
-      rule: `Host(\`${dashboard.host}\`)`,
+      // Only the proxy itself asks the last one, and not through this route. It would tell strangers which projects exist.
+      rule: `Host(\`${dashboard.host}\`) && !PathPrefix(\`${PREVIEW_CHECK_PATH}\`)`,
       entryPoints: [entryPoint],
       service: 'levi-dashboard',
       priority: 10_000,

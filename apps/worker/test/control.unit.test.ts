@@ -12,7 +12,7 @@ function look<T>(what: () => T): T {
   const seen = what();
   if (++world.looks === 1) {
     world.state = 'starting';
-    world.containers = [{ id: 'new', deploymentId: 'd1', running: false } satisfies AppContainer];
+    world.containers = [{ id: 'new', deploymentId: 'd1', running: false, isolated: true, leftover: false } satisfies AppContainer];
   }
   return seen;
 }
@@ -43,6 +43,7 @@ it('does not remove the container of a version that starts during the clean-up',
     list: async () => look(() => world.containers),
     imageTags: async () => new Set<string>(),
     remove: async (id: string) => void removed.push(id),
+    networks: { connectProxy: async () => undefined, removeUnused: async () => undefined },
   } as unknown as Containers;
   const config = { drainMs: 10_000, keepImages: 3 } as Config;
   const control = new Control(config, {} as Db, containers, {} as Telemetry, new AbortController().signal);

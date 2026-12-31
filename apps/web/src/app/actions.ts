@@ -29,11 +29,10 @@ import {
 } from '@levi/db';
 import { appManifest } from '@levi/github';
 import { refresh, revalidatePath } from 'next/cache';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { randomBytes } from 'node:crypto';
 import { parseEnv } from 'node:util';
-import { STATE_COOKIE } from '../lib/github-state.ts';
+import { githubState } from '../lib/github-state.ts';
 import { server } from '../lib/server.ts';
 import { requireUser } from '../lib/session.ts';
 
@@ -156,18 +155,11 @@ export async function approveAction(slug: string, deploymentId: string): Promise
 
 /** Prepares the form that creates the GitHub App. */
 export async function startGithubAction(organization: string): Promise<{ address: string; manifest: string } | { error: string }> {
-  await requireUser();
+  const user = await requireUser();
   const owner = organization.trim();
   if (owner && !/^[A-Za-z0-9-]{1,39}$/.test(owner)) return { error: 'That is not the name of a GitHub organization' };
-  const { githubUrl, dashboardUrl, webhookUrl } = server();
-  const state = randomBytes(24).toString('base64url');
-  (await cookies()).set(STATE_COOKIE, state, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: dashboardUrl.startsWith('https:'),
-    maxAge: 3600,
-    path: '/github',
-  });
+  const { masterKey, githubUrl, dashboardUrl, webhookUrl } = server();
+  const state = githubState(masterKey, user.id);
   // App names are unique on all of GitHub. It can be changed on the next page.
   const manifest = appManifest(dashboardUrl, `Levi ${randomBytes(3).toString('hex')}`, webhookUrl);
   const account = owner ? `/organizations/${owner}` : '';

@@ -16,8 +16,8 @@ import {
 } from '@levi/core';
 import type { Deployment, Project } from '@levi/db';
 import { createHmac } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { constants, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildError, buildOutputFilter } from './build-log.ts';
 import type { Config } from './config.ts';
@@ -188,6 +188,29 @@ export function repoFiles(dir: string): RepoFiles {
   };
 }
 
+/**
+ * What a build says about its result. The build can write anything there, also a link to a file of the worker, so
+ * links are not followed, and what it says is never shown.
+ */
+export async function readKind(file: string): Promise<RuntimeKind> {
+  const start = Buffer.alloc(16);
+  let length = 0;
+  try {
+    // Without waiting, or a pipe would keep the worker here for good.
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      if ((await handle.stat()).isFile()) length = (await handle.read(start, 0, start.length, 0)).bytesRead;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    // Handled below, like any other result that makes no sense.
+  }
+  const kind = start.toString('utf8', 0, length);
+  if (kind !== 'server' && kind !== 'static') throw new Error('The build did not leave a valid result');
+  return kind;
+}
+
 export interface BuildInput {
   config: Config;
   project: Project;
@@ -249,8 +272,7 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
   // The first run does the work and reports what came out; the second packs it from the cache.
   const filter = () => buildOutputFilter({ install: plan.installCommand, build: plan.buildCommand ?? '' }, log);
   await build(['--target', 'meta', '--output', `type=local,dest=${meta}`], filter);
-  const kind = await readFile(path.join(meta, 'kind'), 'utf8');
-  if (kind !== 'server' && kind !== 'static') throw new Error(`Unexpected build result: ${kind}`);
+  const kind = await readKind(path.join(meta, 'kind'));
 
   log('Packing the image');
   const image = imageTag(project.slug, deployment.id);

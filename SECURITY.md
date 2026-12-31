@@ -15,7 +15,9 @@ Levi is for code that you trust: your own, or that of your team.
 - **The worker controls Docker**, which is close to root on the server. An app that breaks out of its container, or a
   flaw in the worker, puts the whole server at risk.
 - **Apps are limited, but not sealed off.** They run without root, without extra rights and with limits for memory,
-  processor and processes. They cannot reach Levi's database, but they share a network, so one app can reach another.
+  processor and processes. They cannot reach Levi's database or each other: every app has a
+  network of its own. They can reach the internet, and programs on the server that listen on all addresses, also behind a
+  firewall that only filters what comes from outside. Let such programs listen on `127.0.0.1` where possible.
 - **A build runs the code of its project**, including the install scripts of its packages, with that project's variables.
 - **Code from a fork** is only built after someone approves that commit. Read it first.
 - **Everyone who may sign in can manage every project.** There are no roles.

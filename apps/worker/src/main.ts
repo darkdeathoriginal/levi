@@ -133,7 +133,11 @@ const started = new EventEmitter();
 const watching = keepRunning('Container events', async () => {
   // After a lost connection, look once: something may have started in between.
   started.emit('start');
-  await containers.watchStarts(() => started.emit('start'), signal);
+  await containers.watchStarts((what) => {
+    if (what === 'app') started.emit('start');
+    // A new Traefik is not in the networks of the apps yet.
+    else control.reconcile().catch((error: Error) => console.error('Connecting Traefik failed:', error.message));
+  }, signal);
   await sleep(1_000, undefined, { signal });
 });
 const following = keepRunning('App logs', async () => {

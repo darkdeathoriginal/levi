@@ -5,9 +5,11 @@ import type { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { Agent } from 'node:http';
 import { hostname } from 'node:os';
+import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
+import { AppNetworks, isIsolated } from './app-networks.ts';
 import type { Config } from './config.ts';
 
 const LABEL = 'levi.managed';
@@ -28,6 +30,10 @@ export interface AppContainer {
   id: string;
   deploymentId: string;
   running: boolean;
+  /** Whether it has a network of its own. Those from before Levi made one share theirs. */
+  isolated: boolean;
+  /** Left over from a replacement that was interrupted. */
+  leftover: boolean;
 }
 
 export interface AppSpec {
@@ -75,14 +81,25 @@ export class Containers {
   // connection is expensive.
   readonly #docker = new Docker({ agent: new DockerAgent({ keepAlive: true, maxFreeSockets: 4 }) } as Docker.DockerOptions);
   readonly #config: Config;
+  readonly networks: AppNetworks;
 
   constructor(config: Config) {
     this.#config = config;
+    this.networks = new AppNetworks(this.#docker, config.appsAddresses);
   }
 
   async list(): Promise<AppContainer[]> {
     const all = await this.#docker.listContainers({ all: true, filters: { label: [`${LABEL}=1`, DEPLOYMENT_LABEL] } });
-    return all.map((c) => ({ id: c.Id, deploymentId: c.Labels[DEPLOYMENT_LABEL]!, running: c.State === 'running' }));
+    return all.map((c) => {
+      const deploymentId = c.Labels[DEPLOYMENT_LABEL]!;
+      return {
+        id: c.Id,
+        deploymentId,
+        running: c.State === 'running',
+        isolated: isIsolated(deploymentId, Object.keys(c.NetworkSettings.Networks)),
+        leftover: !c.Names.includes(`/${containerName(deploymentId)}`),
+      };
+    });
   }
 
   /** How often Docker has restarted the containers of these deployments. One that is not there is left out. */
@@ -181,10 +198,19 @@ export class Containers {
     });
   }
 
-  /** Starts a container and waits until it answers. If it never does, it is removed again. */
+  /**
+   * Starts a container and waits until it answers. If it never does, it is removed again. One that already runs is
+   * replaced only then, unless the app keeps data, which two of them could spoil.
+   */
   async start(spec: AppSpec, signal: AbortSignal): Promise<void> {
-    const name = containerName(spec.deploymentId);
+    const finalName = containerName(spec.deploymentId);
+    const old = await this.#docker.getContainer(finalName).inspect().catch((error: unknown) => {
+      if (!isNotFound(error)) throw error;
+    });
+    const replaces = old?.State.Running && !spec.storage.length;
+    const name = replaces ? `${finalName}-next` : finalName;
     await this.remove(name);
+    const network = await this.networks.prepare(spec.deploymentId);
     const memory = (spec.kind === 'static' ? 128 : spec.memoryMb) * 1024 * 1024;
     const container = await this.#docker.createContainer({
       name,
@@ -193,7 +219,7 @@ export class Containers {
       Env: Object.entries({ MALLOC_ARENA_MAX: '2', ...spec.env, PORT: String(APP_PORT), HOSTNAME: '0.0.0.0' }).map(([k, v]) => `${k}=${v}`),
       Labels: { [LABEL]: '1', [DEPLOYMENT_LABEL]: spec.deploymentId },
       HostConfig: {
-        NetworkMode: this.#config.appsNetwork,
+        NetworkMode: network,
         Memory: memory,
         MemorySwap: memory,
         NanoCpus: 1_000_000_000,
@@ -210,6 +236,12 @@ export class Containers {
       await this.#waitUntilHealthy(container, spec, signal);
       // Only now: a crash during start should show as a crash, not as a restart loop.
       await container.update({ RestartPolicy: { Name: 'unless-stopped' } });
+      if (replaces) {
+        const previous = this.#docker.getContainer(old.Id);
+        await previous.rename({ name: `${finalName}-old` });
+        await container.rename({ name: finalName });
+        await this.#stopAndRemove(previous);
+      }
     } catch (error) {
       const output = await this.#recentLogs(container);
       await this.remove(container.id);
@@ -262,14 +294,21 @@ export class Containers {
     }
   }
 
-  /** Calls back whenever one of Levi's containers starts, also when Docker restarts it. Ends with the connection. */
-  async watchStarts(onStart: () => void, signal: AbortSignal): Promise<void> {
-    const filters = { type: ['container' as const], event: ['start'], label: [`${LABEL}=1`] };
+  /** Calls back whenever an app or Traefik starts, also when Docker restarts it. Ends with the connection. */
+  async watchStarts(onStart: (what: 'app' | 'proxy') => void, signal: AbortSignal): Promise<void> {
+    const filters = { type: ['container' as const], event: ['start'] };
     const stream = (await this.#docker.getEvents({ filters })) as unknown as Readable;
     const stop = () => stream.destroy();
     signal.addEventListener('abort', stop, { once: true });
     try {
-      await new Promise<void>((resolve) => stream.on('data', onStart).once('close', resolve).once('end', resolve).once('error', () => resolve()));
+      await new Promise<void>((resolve) => {
+        createInterface({ input: stream }).on('line', (line) => {
+          const labels = (JSON.parse(line) as { Actor?: { Attributes?: Record<string, string> } }).Actor?.Attributes ?? {};
+          if (labels[LABEL] === '1') onStart('app');
+          else if (labels['com.docker.compose.service'] === 'traefik') onStart('proxy');
+        });
+        stream.once('close', resolve).once('end', resolve).once('error', () => resolve());
+      });
     } finally {
       signal.removeEventListener('abort', stop);
       stream.destroy();
@@ -294,6 +333,18 @@ export class Containers {
   /** Stops with a grace period, then removes. Does nothing if it is already gone. */
   async remove(idOrName: string): Promise<void> {
     const container = this.#docker.getContainer(idOrName);
+    let deploymentId: string | undefined;
+    try {
+      deploymentId = (await container.inspect()).Config.Labels[DEPLOYMENT_LABEL];
+    } catch (error) {
+      if (isNotFound(error)) return;
+      throw error;
+    }
+    await this.#stopAndRemove(container);
+    if (deploymentId) await this.networks.remove(deploymentId);
+  }
+
+  async #stopAndRemove(container: Docker.Container): Promise<void> {
     try {
       await container.stop({ t: 10 });
     } catch (error) {

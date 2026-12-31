@@ -36,7 +36,7 @@ Decisions made:
 | Proxy | Traefik v3, file provider | Built-in wildcard certificates (DNS-01) and request metrics; does not need the Docker socket |
 | Logs / metrics | VictoriaLogs / VictoriaMetrics | Each is one container with built-in retention. The worker collects for both, so nothing else needs Docker access |
 
-Two Docker networks: `control` (Postgres, web, worker, logs, metrics) and `apps` (deployed apps). Only Traefik joins both, so a deployed app cannot reach the database.
+The Docker network `control` has Postgres, web, worker, logs and metrics. Each deployed app has a network of its own (`levi_net_<id>`), which it shares with Traefik only, so it can reach neither the database nor another app. The worker makes these networks from small address ranges in `10.213.0.0/16` (`LEVI_APPS_ADDRESSES`), because Docker's own ranges only last for about 30, and puts Traefik back into them when it was made anew.
 
 **Server:** start with 4 vCPU, 8 GB RAM and 80 GB+ disk. Next.js builds are the memory peak, so run one build at a time with a memory cap.
 
@@ -75,7 +75,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 - **Stored data has one user.** An app with lasting folders stops before its next version starts, and comes back if that fails. Only the live version gets the folders.
 - **App files are read in isolation.** The dashboard asks the worker for a page of a SQLite table. The worker reads it in a container without a network that only has the app's folders, opens it read-only and stops after 4 seconds. Nothing is kept.
 - **Visitors stay unknown.** A visitor's code is made from the IP address, the browser and a random key. The key is deleted after the day and is in no backup, so a code cannot be traced back. The dashboard receives page views, because the worker controls Docker and should not be reachable from outside. Traefik lets only two exact paths of it through at the addresses of apps.
-- **Checks are not visitors.** The worker asks each live app once a minute whether it is well. It uses an entrance of Traefik that only Docker's networks reach, with a service of its own, so these requests are not in the metrics.
+- **Checks are not visitors.** The worker asks each live app once a minute whether it is well. It uses an entrance of Traefik that only the `control` network reaches, with a service of its own, so these requests are not in the metrics.
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
