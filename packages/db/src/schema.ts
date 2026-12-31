@@ -301,6 +301,8 @@ export const githubApps = pgTable('github_apps', {
   clientId: text('client_id').notNull(),
   /** Encrypted JSON: private key, webhook secret and client secret. */
   credentials: text('credentials').notNull(),
+  /** Off unless asked for: GitHub mails everyone who follows the repository about each new comment. */
+  pullComments: boolean('pull_comments').notNull().default(false),
   createdAt: time('created_at').notNull().defaultNow(),
 });
 

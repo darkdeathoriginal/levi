@@ -17,6 +17,7 @@ import {
   removeDomain,
   removeJob,
   removeGithubApp,
+  setPullComments,
   requestJob,
   requestProjectDeletion,
   requestPromotion,
@@ -171,6 +172,10 @@ export async function startGithubAction(organization: string): Promise<{ address
   const manifest = appManifest(dashboardUrl, `Levi ${randomBytes(3).toString('hex')}`, webhookUrl);
   const account = owner ? `/organizations/${owner}` : '';
   return { address: `${githubUrl}${account}/settings/apps/new?state=${state}`, manifest: JSON.stringify(manifest) };
+}
+
+export async function pullCommentsAction(on: boolean): Promise<FormState> {
+  return finish(await attempt(async () => setPullComments(server().db, server().githubUrl, on)));
 }
 
 export async function disconnectGithubAction(): Promise<FormState> {

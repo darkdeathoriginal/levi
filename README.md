@@ -73,7 +73,9 @@ Open **GitHub** in the dashboard and press **Connect GitHub**. GitHub shows what
 choose the repositories. No keys have to be copied. From then on:
 
 - A push to the production branch goes live, and a push to any other branch gets a preview.
-- A pull request gets one comment with the state and address of its preview. Closing it removes the preview.
+- A pull request shows the state of its preview, with a button that opens it. Closing it removes the preview.
+- Levi can also write the address into a comment. That is off, because GitHub sends a mail about each new comment; turn it
+  on under **Pull request comments** on the GitHub page.
 - Code from a fork waits until someone presses **Approve and build**. Read the changes first: the build runs on your
   server with the project's preview variables. The approval is for one commit.
 - Private repositories work.

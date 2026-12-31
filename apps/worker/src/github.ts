@@ -14,6 +14,7 @@ import {
   openEvents,
   type Project,
   pruneEvents,
+  hasPullComments,
   pullsToComment,
   recordEvent,
   retireBranch,
@@ -208,7 +209,9 @@ export class GithubSync {
   }
 
   async #comment(client: GithubClient): Promise<void> {
-    for (const { project, pull, deployment } of await pullsToComment(this.#db)) {
+    // When they are off, comments that exist are still kept right: GitHub sends no mail about a change.
+    const create = await hasPullComments(this.#db, client.app.serverUrl);
+    for (const { project, pull, deployment } of await pullsToComment(this.#db, create)) {
       const repo = this.#repo(project);
       if (!repo || !isLinked(project) || !deployment) continue;
       const body = renderComment({

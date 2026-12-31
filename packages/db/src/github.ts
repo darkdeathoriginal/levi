@@ -37,6 +37,17 @@ export async function loadGithubApp(db: Db, key: Buffer, serverUrl: string): Pro
   return { serverUrl, appId, slug, clientId, ...secrets };
 }
 
+/** Whether new pull requests get a comment with the address of their preview. */
+export async function hasPullComments(db: Db, serverUrl: string): Promise<boolean> {
+  const [row] = await db.select({ on: githubApps.pullComments }).from(githubApps).where(eq(githubApps.serverUrl, serverUrl));
+  return row?.on ?? false;
+}
+
+export async function setPullComments(db: Db, serverUrl: string, pullComments: boolean): Promise<void> {
+  await db.update(githubApps).set({ pullComments }).where(eq(githubApps.serverUrl, serverUrl));
+  await wakeWorker(db);
+}
+
 /** Forgets the app. Projects keep working, but pushes no longer deploy by themselves. */
 export async function removeGithubApp(db: Db, serverUrl: string): Promise<void> {
   await db.transaction(async (tx) => {
@@ -151,8 +162,8 @@ export async function openPulls(db: Db, projectIds: string[]): Promise<PullReque
     .orderBy(desc(pullRequests.number));
 }
 
-/** Pull requests whose comment may need a change, each with the newest deployment of its branch. */
-export async function pullsToComment(db: Db) {
+/** Pull requests whose comment may need a change, each with the newest deployment of its branch. Without `create`, only those that have a comment. */
+export async function pullsToComment(db: Db, create: boolean) {
   const rows = await db
     .select({ project: projects, pull: pullRequests })
     .from(pullRequests)
@@ -162,7 +173,7 @@ export async function pullsToComment(db: Db) {
         isNull(projects.deletedAt),
         isNotNull(projects.githubRepoId),
         // A closed one needs at most a last change to a comment that exists.
-        or(eq(pullRequests.isOpen, true), isNotNull(pullRequests.commentId)),
+        or(create ? eq(pullRequests.isOpen, true) : undefined, isNotNull(pullRequests.commentId)),
       ),
     );
   if (!rows.length) return [];

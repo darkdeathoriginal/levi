@@ -1,0 +1,1 @@
+ALTER TABLE "github_apps" ADD COLUMN "pull_comments" boolean DEFAULT false NOT NULL;

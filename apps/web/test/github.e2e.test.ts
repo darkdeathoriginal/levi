@@ -14,7 +14,7 @@ import {
   setEnvVar,
   users,
 } from '@levi/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -221,6 +221,21 @@ it('accepts signed webhooks only, and each of them once', async () => {
 
 let featureId: string;
 
+it('leaves a pull request without a comment unless asked, but reports its preview', async () => {
+  const sha = await commit('refs/heads/feature/quiet', 'no mail');
+  await pushEvent('feature/quiet');
+  await setPull({ number: 9, state: 'open', branch: 'feature/quiet', sha });
+  await ready(sha);
+  expect((await reported(sha, 'success')).environment).toBe(`${slug} preview`);
+  await setPull({ number: 9, state: 'closed', branch: 'feature/quiet', sha });
+  await reported(sha, 'inactive');
+  expect(await ownComments(9)).toEqual([]);
+
+  await page.goto(`${stack.dashboardUrl}/github`);
+  await page.getByRole('button', { name: 'Turn on comments' }).click();
+  await page.getByRole('button', { name: 'Turn off comments' }).waitFor();
+});
+
 it('gives a pull request a preview and one comment', async () => {
   const first = await commit('refs/heads/feature/cart', 'cart one');
   // Someone else's comment with Levi's marker must stay as it is.
@@ -248,7 +263,7 @@ it('gives a pull request a preview and one comment', async () => {
 });
 
 it('does not comment twice after a crash, and does not put a preview live', async () => {
-  const where = eq(pullRequests.projectId, (await project()).id);
+  const where = and(eq(pullRequests.projectId, (await project()).id), eq(pullRequests.number, 1));
   await db.update(pullRequests).set({ commentId: null, commentBody: null }).where(where);
   await waitFor('the comment to be found again', async () => (await db.select().from(pullRequests).where(where))[0]!.commentId);
   expect((await ownComments(1)).length).toBe(1);
@@ -292,6 +307,10 @@ it('removes the preview when the pull request closes, and brings it back when it
   await commentSays(1, 'the preview was removed');
   await reported(commitSha!, 'inactive');
 
+  // Turned off, the comment that exists still follows the preview.
+  await page.goto(`${stack.dashboardUrl}/github`);
+  await page.getByRole('button', { name: 'Turn off comments' }).click();
+  await page.getByRole('button', { name: 'Turn on comments' }).waitFor();
   const before = (await all()).length;
   await setPull({ ...pull, state: 'open' });
   await waitFor('the preview to return', async () => (await hello(preview('feature/cart'))) === 'cart two');

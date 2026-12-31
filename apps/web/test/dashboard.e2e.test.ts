@@ -326,7 +326,12 @@ it('switches projects with the keyboard, and stays in the same section', async (
 it('remembers the theme and the small sidebar', async () => {
   await page.goto(stack.dashboardUrl);
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  await page.getByRole('button', { name: /^Account/ }).click();
+  // It is put in its place just after it opens. A click before that would miss.
+  const openAccount = async () => {
+    await page.getByRole('button', { name: /^Account/ }).click();
+    await page.locator('[popover][data-placed]').waitFor();
+  };
+  await openAccount();
   await page.getByRole('radio', { name: 'Dark' }).check({ force: true });
   expect(await background()).toBe('rgb(0, 0, 0)');
   await page.keyboard.press('Escape');
@@ -335,7 +340,7 @@ it('remembers the theme and the small sidebar', async () => {
   expect(await background()).toBe('rgb(0, 0, 0)');
   await page.getByRole('link', { name: 'Deployments' }).waitFor();
   await page.getByRole('button', { name: 'Show the sidebar' }).click();
-  await page.getByRole('button', { name: /^Account/ }).click();
+  await openAccount();
   await page.getByRole('radio', { name: 'System' }).check({ force: true });
   expect(await background()).toBe('rgb(250, 250, 250)');
 });
