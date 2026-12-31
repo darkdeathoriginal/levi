@@ -10,10 +10,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run "node infra/init.ts" first}
     volumes: [postgres:/var/lib/postgresql/data]
     networks: [control]
+    # Each check starts a program in the container for as long as Levi runs, so checking every few seconds keeps a
+    # small server busy for nothing. The first check comes after one interval.
     healthcheck:
       test: [CMD, pg_isready, -U, levi, -h, 127.0.0.1]
-      interval: 2s
-      retries: 30
+      interval: 30s
+      retries: 4
 
   traefik:
     image: traefik:v3.6
@@ -82,8 +84,8 @@ services:
     networks: [control]
     healthcheck:
       test: [CMD, test, -f, /tmp/levi-worker-ready]
-      interval: 2s
-      retries: 90
+      interval: 10s # shorter than the others: at an update, the dashboard is away until this one succeeds
+      retries: 18
 
   # The dashboard. It has no access to Docker: it writes to the database what the worker should do.
   web:
@@ -111,8 +113,8 @@ services:
     networks: [control]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-      interval: 5s
-      retries: 20
+      interval: 30s
+      retries: 4
 
   # What apps print. The oldest days go first when the time or the space is used up.
   logs:
