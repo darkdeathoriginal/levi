@@ -50,11 +50,11 @@ describe('network problems', () => {
 
   it('counts when packages are installed, but never in the build command of the app', () => {
     const output = '0.52 npm error code ECONNRESET';
-    expect(buildError(failedStep(INSTALL, output))).toBeInstanceOf(NetworkProblem);
-    const own = buildError(failedStep(BUILD, output));
+    expect(buildError(failedStep(INSTALL, output), 4096)).toBeInstanceOf(NetworkProblem);
+    const own = buildError(failedStep(BUILD, output), 4096);
     expect(own).not.toBeInstanceOf(NetworkProblem);
     expect(own.message).toBe('The build command failed with exit code 1');
-    expect(buildError(failedStep(INSTALL, '0.52 npm error code E404'))).not.toBeInstanceOf(NetworkProblem);
+    expect(buildError(failedStep(INSTALL, '0.52 npm error code E404'), 4096)).not.toBeInstanceOf(NetworkProblem);
   });
 });
 

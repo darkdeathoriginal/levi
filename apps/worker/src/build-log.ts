@@ -66,9 +66,15 @@ export function buildOutputFilter(commands: { install: string; build: string }, 
 }
 
 /** The useful part of a failed `docker buildx build`. */
-export function describeBuildError(message: string): string {
+function describeBuildError(message: string, memoryMb: number): string {
   const code = /did not complete successfully: exit code: (\d+)/.exec(message)?.[1];
-  if (code === '137') return 'The build ran out of memory and was stopped';
+  // BuildKit says it in words if any program of the step was stopped, and with the code if it was the step itself.
+  if (code === '137' || /did not complete successfully: cannot allocate memory/.test(message)) {
+    return `The build ran out of memory and was stopped (limit: ${memoryMb} MB)`;
+  }
+  if (code && message.includes('JavaScript heap out of memory')) {
+    return 'The build ran out of memory: Node reached its own limit, --max-old-space-size';
+  }
   if (code) return `The build command failed with exit code ${code}`;
   const last = message.split('\n').findLast((line) => line.startsWith('ERROR:'));
   return last?.replace(/^ERROR:\s*/, '') ?? message;
@@ -78,10 +84,10 @@ export function describeBuildError(message: string): string {
  * The error of a failed `docker buildx build`. The app's own build command never counts as a network problem: it could
  * change something elsewhere, such as a database, and its code may be what cannot be reached.
  */
-export function buildError(message: string): Error {
+export function buildError(message: string, memoryMb: number): Error {
   const failed = message.slice(message.lastIndexOf('process "'));
   const isOwnCommand = failed.startsWith('process "') && failed.includes('export NODE_OPTIONS=');
-  const description = describeBuildError(message);
+  const description = describeBuildError(message, memoryMb);
   if (isOwnCommand || !isNetworkProblem(message)) return new Error(description);
   return new NetworkProblem(failed.startsWith('process "') ? 'The build log shows what could not be reached' : description);
 }

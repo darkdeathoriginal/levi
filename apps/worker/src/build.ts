@@ -240,7 +240,7 @@ export async function buildImage(input: BuildInput): Promise<BuildResult> {
       try {
         await exec('docker', [...common, ...args, sourceDir], { signal, timeoutMs: config.buildTimeoutMs, onLine: outputFilter?.() });
       } catch (error) {
-        throw buildError((error as Error).message);
+        throw buildError((error as Error).message, config.buildMemoryMb);
       }
     };
     await retryNetwork(attempt, signal, log);

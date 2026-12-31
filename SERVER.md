@@ -186,6 +186,10 @@ does not understand a rule, it counts the port as open.
 Levi's own services take a few hundred MB, however many apps there are. During a build, up to `LEVI_BUILD_MEMORY_MB`
 comes on top.
 
+If a deployment says that the build ran out of memory, its log shows what it was doing. Often one large package is the
+reason. To allow more, raise `LEVI_BUILD_MEMORY_MB` in `infra/.env`, run `docker rm -f buildx_buildkit_levi0`, and then
+`infra/server/start.sh`. Leave enough for the apps that are running.
+
 If you compare with pm2: for an app that is started with `npm start`, pm2 shows only the small `npm` process, not the
 server that it starts, and not what was moved to swap.
 
