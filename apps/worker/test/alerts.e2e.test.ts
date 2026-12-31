@@ -39,6 +39,9 @@ const sent = () => docker('logs', TELEGRAM);
 const message = (text: string) => waitFor(`"${text}"`, async () => (await sent()).split('\n').find((m) => m.includes(text)), 90_000);
 const mine = async () => (await listAlerts(db)).filter((a) => a.message.startsWith(slug)).map((a) => a.message);
 
+/** Not "docker pause": Levi starts an app again that Docker does not call running. -1 is everything but the first process. */
+const signalApp = (signal: 'STOP' | 'CONT') => docker('exec', app, 'sh', '-c', `kill -${signal} -1`);
+
 let project: Project;
 let app: string;
 
@@ -52,7 +55,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await dockerStatus('unpause', app);
   await dockerStatus('rm', '--force', TELEGRAM);
   await up();
   await deleteTestProjects();
@@ -60,10 +62,10 @@ afterAll(async () => {
 });
 
 it('says when an app is down, and when it is back', async () => {
-  await docker('pause', app);
+  await signalApp('STOP');
   expect(await message('is down')).toMatch(new RegExp(`^42 Levi: ${slug} is down: it does not answer\\. http.*/projects/${slug}/logs$`));
   expect(await mine()).toEqual([`${slug} is down: it does not answer`]);
-  await docker('unpause', app);
+  await signalApp('CONT');
   await message('solved after 1 minute');
   expect(await mine()).toEqual([]);
   expect((await sent()).split('\n').filter((m) => m.includes(slug)).length).toBe(2);

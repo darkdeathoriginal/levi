@@ -18,7 +18,7 @@ import {
   updateDeployment,
 } from '@levi/db';
 import type { Config } from './config.ts';
-import type { AppSpec, Containers } from './containers.ts';
+import type { AppContainer, AppSpec, Containers } from './containers.ts';
 import { publishRoutes } from './proxy.ts';
 import type { Telemetry } from './telemetry.ts';
 
@@ -177,11 +177,13 @@ export class Control {
   }
 
   async #sync(): Promise<void> {
+    // Before the database: a version may start meanwhile, and its container must not look like one of a build.
+    const present = await this.#containers.list();
     const everything = await loadEverything(this.#db);
     const active = everything.filter((p) => !p.deletedAt);
     const wanted = new Set<string>();
 
-    const running = await this.#runningIds();
+    const running = new Set(present.filter((c) => c.running).map((c) => c.deploymentId));
     const tags = await this.#containers.imageTags();
     for (const project of active) {
       for (const deployment of wantedDeployments(project.deployments, project.productionDeploymentId, project.storage.length > 0)) {
@@ -203,7 +205,7 @@ export class Control {
     }
 
     await this.#publish(everything);
-    await this.#stopUnneeded(everything.flatMap((p) => p.deployments), wanted);
+    await this.#stopUnneeded(present, everything.flatMap((p) => p.deployments), wanted);
 
     for (const project of active) {
       const keep = imagesToKeep(project.deployments, project.productionDeploymentId, this.#config.keepImages);
@@ -249,10 +251,9 @@ export class Control {
 
   readonly #isDraining = (deploymentId: string) => this.#retired.has(deploymentId);
 
-  async #stopUnneeded(deployments: Deployment[], wanted: Set<string>): Promise<void> {
+  async #stopUnneeded(present: AppContainer[], deployments: Deployment[], wanted: Set<string>): Promise<void> {
     const states = new Map(deployments.map((d) => [d.id, d.state]));
     const now = Date.now();
-    const present = await this.#containers.list();
     let next: number | undefined;
 
     for (const { id, deploymentId, running } of present) {
