@@ -16,6 +16,8 @@ import {
 } from '@levi/db';
 import { eq } from 'drizzle-orm';
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { type Browser, chromium, type Page } from 'playwright-core';
@@ -162,6 +164,34 @@ it('deploys a private repository from its default branch', async () => {
   for (const grant of grants) expect(grant).toEqual({ permissions: { contents: 'read' }, repositories: [(await project()).githubRepoId] });
   expect(await logOf(id)).not.toMatch(/ghs_|x-access-token|Authorization/);
   await setEnvVar(db, stack.key, (await project()).id, 'preview', 'VITE_LABEL', 'preview-label');
+});
+
+it('shows every repository, the newest first, and starts a project from one', async () => {
+  await Promise.all(Array.from({ length: 105 }, (_, i) => fake('repo', { full_name: `acme/old-${i}`, private: false, default_branch: 'main', pushed_at: '2020-01-01T00:00:00Z' })));
+  const name = 'a-repository-with-quite-a-long-name-for-a-phone';
+  await fake('repo', { full_name: `acme/${name}`, private: true, default_branch: 'main', pushed_at: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`${stack.dashboardUrl}/github`);
+  const rows = page.getByRole('region', { name: 'Repositories Levi can use' }).getByRole('listitem');
+  await rows.first().getByText('Private · last push 3 days ago').waitFor();
+  expect(await rows.first().textContent()).toContain(`acme/${name}`);
+  expect(await rows.count()).toBe(20);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await page.evaluate(await readFile(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8'));
+  expect(await page.evaluate(async () => (await (window as unknown as { axe: { run(): Promise<{ violations: { id: string }[] }> } }).axe.run()).violations.map((v) => v.id))).toEqual([]);
+  await page.getByRole('button', { name: 'Show all 107' }).click();
+  expect(await rows.count()).toBe(107);
+
+  await page.getByRole('searchbox', { name: 'Search repositories' }).fill('SHOP');
+  expect(await rows.count()).toBe(1);
+  expect(await rows.getByRole('link', { name: slug }).getAttribute('href')).toBe(`/projects/${slug}`);
+  await page.getByRole('searchbox').fill('quite-a-long');
+  await rows.getByRole('link', { name: `Deploy acme/${name}` }).click();
+  await page.waitForURL(/\/new\?repo=/);
+  expect(await page.getByLabel('Git repository').inputValue()).toBe(`${SERVER}/acme/${name}`);
+  await page.goto(`${stack.dashboardUrl}/new?repo=stranger%2Fcode`);
+  expect(await page.getByLabel('Git repository').inputValue()).toBe('');
+  await page.setViewportSize({ width: 1280, height: 720 });
 });
 
 it('hears about a push that GitHub could not deliver', async () => {

@@ -13,9 +13,9 @@ const suggestName = (url: string) =>
     .replace(/^[^a-z]+|-+$/g, '')
     .slice(0, 40);
 
-export function NewProjectForm({ repos, hint }: { repos: string[]; hint: ReactNode }) {
+export function NewProjectForm({ repos, chosen = '', hint }: { repos: string[]; chosen?: string; hint: ReactNode }) {
   const [state, submit, busy] = useActionState<FormState, FormData>(createProjectAction, {});
-  const [url, setUrl] = useState('');
+  const [url, setUrl] = useState(chosen);
   const [name, setName] = useState<string>();
   const values = state.values ?? {};
   return (

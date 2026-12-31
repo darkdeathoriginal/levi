@@ -12,6 +12,8 @@ export interface RepoInfo {
   url: string;
   defaultBranch: string;
   isPrivate: boolean;
+  /** Undefined for one without commits. */
+  pushedAt: Date | undefined;
 }
 
 export interface PullInfo {
@@ -44,6 +46,7 @@ export const isGone = (error: unknown) => error instanceof GithubError && (error
 
 type Json = Record<string, unknown>;
 const TIMEOUT_MS = 20_000;
+const MAX_REPO_PAGES = 30;
 
 export async function githubRequest(apiUrl: string, method: string, path: string, token?: string, body?: Json) {
   const response = await fetch(apiUrl + path, {
@@ -87,6 +90,7 @@ interface RawRepo {
   html_url: string;
   default_branch: string;
   private: boolean;
+  pushed_at?: string | null;
 }
 const repoInfo = (r: RawRepo): RepoInfo => ({
   id: r.id,
@@ -94,6 +98,7 @@ const repoInfo = (r: RawRepo): RepoInfo => ({
   url: r.html_url,
   defaultBranch: r.default_branch,
   isPrivate: r.private,
+  pushedAt: r.pushed_at ? new Date(r.pushed_at) : undefined,
 });
 const repoPath = ({ owner, name }: RepoName) => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 
@@ -143,17 +148,27 @@ export class GithubClient {
     }
   }
 
-  /** Repositories the app may use, up to 100 for each account it is installed on. */
+  /** GitHub gives at most 100 at once, the oldest first. */
+  async #reposOf(installationId: number): Promise<RawRepo[]> {
+    const page = async (number: number) =>
+      (await this.#as<{ total_count: number; repositories: RawRepo[] }>(installationId, 'GET', `/installation/repositories?per_page=100&page=${number}`)).data;
+    const first = await page(1);
+    const pages = Math.min(Math.ceil(first.total_count / 100), MAX_REPO_PAGES);
+    const others = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => page(i + 2)));
+    return [first, ...others].flatMap((p) => p.repositories);
+  }
+
+  /** Repositories the app may use, those with the newest commits first. */
   async listRepos(): Promise<RepoInfo[]> {
     const { data } = await this.#asApp<{ id: number; suspended_at?: string | null }[]>('GET', '/app/installations?per_page=100');
     const lists = await Promise.all(
       data
         .filter((i) => !i.suspended_at)
-        .map((i) => this.#as<{ repositories: RawRepo[] }>(i.id, 'GET', '/installation/repositories?per_page=100')),
+        .map((i) => this.#reposOf(i.id)),
     );
-    return lists
-      .flatMap((l) => l.data.repositories.map(repoInfo))
-      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+    // By number, in case one moved to another page in between.
+    const repos = new Map(lists.flat().map((r) => [r.id, repoInfo(r)]));
+    return [...repos.values()].sort((a, b) => (b.pushedAt?.getTime() ?? 0) - (a.pushedAt?.getTime() ?? 0) || a.fullName.localeCompare(b.fullName));
   }
 
   /** A token that can read this one repository and nothing else. */

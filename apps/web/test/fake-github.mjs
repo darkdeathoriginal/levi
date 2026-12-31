@@ -51,11 +51,12 @@ function requireToken(request, needs) {
 
 const repoOf = (owner, name) =>
   state.repos.find((r) => r.full_name.toLowerCase() === `${owner}/${name}`.toLowerCase() && r.installed) ?? fail(404, 'Not Found');
-const publicRepo = ({ id, full_name, private: isPrivate, default_branch }) => ({
+const publicRepo = ({ id, full_name, private: isPrivate, default_branch, pushed_at = null }) => ({
   id,
   full_name,
   private: isPrivate,
   default_branch,
+  pushed_at,
   html_url: `http://fake-github:${PORT}/${full_name}`,
 });
 
@@ -108,7 +109,10 @@ async function api(request, method, path, query, body) {
   }
   if (path === '/installation/repositories') {
     requireToken(request);
-    return [200, { repositories: state.repos.filter((r) => r.installed).map(publicRepo) }];
+    const installed = state.repos.filter((r) => r.installed).map(publicRepo);
+    const size = Math.min(Number(query.get('per_page') ?? 30), 100);
+    const start = (Number(query.get('page') ?? 1) - 1) * size;
+    return [200, { total_count: installed.length, repositories: installed.slice(start, start + size) }];
   }
 
   m = /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(path) ?? fail(404, 'Not Found');
