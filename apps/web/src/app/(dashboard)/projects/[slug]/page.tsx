@@ -8,6 +8,7 @@ import { AutoRefresh } from '../../../../components/auto-refresh.tsx';
 import { DeploymentList } from '../../../../components/deployment-list.tsx';
 import { Menu } from '../../../../components/menu.tsx';
 import { PageHeader } from '../../../../components/page-header.tsx';
+import { PausedNote } from '../../../../components/paused-note.tsx';
 import { StateBadge } from '../../../../components/state-badge.tsx';
 import { commitUrl, duration, repoName, timeAgo } from '../../../../lib/format.ts';
 import { loadProject } from '../../../../lib/load.ts';
@@ -128,13 +129,18 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
               <div>
                 <dt className="text-muted">State</dt>
                 <dd className="mt-0.5 flex flex-wrap items-center gap-x-2">
-                  <StateBadge state={live.state} />
+                  <StateBadge state={live.state} paused={live.pausedAt !== null} />
                   <span className="text-muted">
                     {timeAgo(live.createdAt)}
                     {live.startedAt && live.finishedAt && `, took ${duration(live.startedAt, live.finishedAt)}`}
                   </span>
                 </dd>
               </div>
+              {live.pausedAt && (
+                <div className="sm:col-span-2">
+                  <PausedNote slug={slug} deployment={live} />
+                </div>
+              )}
               <div className="min-w-0 sm:col-span-2">
                 <dt className="text-muted">Source</dt>
                 <dd className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

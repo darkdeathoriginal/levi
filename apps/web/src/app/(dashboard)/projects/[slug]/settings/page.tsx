@@ -8,7 +8,7 @@ import { loadProject } from '../../../../../lib/load.ts';
 import { server } from '../../../../../lib/server.ts';
 import { deleteEnvAction, openPreviewsAction } from '../../../../actions.ts';
 import { Domains } from './domains.tsx';
-import { DeleteForm, EnvForm, PreviewPasswordForm, SettingsForm } from './forms.tsx';
+import { DeleteForm, EnvForm, PauseForm, PreviewPasswordForm, SettingsForm } from './forms.tsx';
 import { isActive, Jobs } from './jobs.tsx';
 
 export default async function SettingsPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -44,6 +44,16 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
             </div>
           )}
           <PreviewPasswordForm key={String(!!project.previewPassword)} slug={project.slug} locked={!!project.previewPassword} />
+        </div>
+      </section>
+      <section aria-labelledby="pause">
+        <h2 id="pause" className="text-base font-semibold">Pause when nobody uses it</h2>
+        <p className="mt-1 mb-3 text-sm text-muted">
+          After {server().pauseMinutes} minutes without visitors, a version stops and frees its memory. The next visitor starts it again and waits a few
+          seconds. Do not pause a live version that works on its own, such as a bot or a timer, or that keeps something only in memory.
+        </p>
+        <div className="panel">
+          <PauseForm slug={project.slug} pause={project.pause} />
         </div>
       </section>
       <section aria-labelledby="env">

@@ -59,6 +59,8 @@ export function loadConfig() {
     jobTimeoutMs: number('LEVI_JOB_TIMEOUT_SECONDS', 600) * 1000,
     /** How long page views are kept. */
     analyticsDays: number('LEVI_ANALYTICS_DAYS', 90),
+    /** How long nobody may use an app before it is paused, if its project allows that. */
+    pauseAfterMs: number('LEVI_PAUSE_AFTER_SECONDS', 1_800) * 1000,
     keepImages: number('LEVI_KEEP_IMAGES', 5),
     maxAttempts: 3,
     /** Above the first, Levi clears build caches and warns. Above the second, it does not start builds. */

@@ -6,6 +6,7 @@ import { AutoRefresh } from '../../../../../../components/auto-refresh.tsx';
 import { DeploymentButtons } from '../../../../../../components/deployment-actions.tsx';
 import { LogViewer } from '../../../../../../components/log-viewer.tsx';
 import { PageHeader } from '../../../../../../components/page-header.tsx';
+import { PausedNote } from '../../../../../../components/paused-note.tsx';
 import { LiveBadge, StateBadge } from '../../../../../../components/state-badge.tsx';
 import { commitUrl, duration, pullUrl, timeAgo } from '../../../../../../lib/format.ts';
 import { loadDeployment } from '../../../../../../lib/load.ts';
@@ -48,7 +49,7 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
           <div>
             <dt className="text-muted">State</dt>
             <dd className="mt-0.5 flex items-center gap-2">
-              <StateBadge state={deployment.state} />
+              <StateBadge state={deployment.state} paused={deployment.pausedAt !== null} />
               {isLive && <LiveBadge />}
             </dd>
           </div>
@@ -88,6 +89,11 @@ export default async function DeploymentPage({ params }: { params: Promise<{ slu
               </li>
             ))}
           </ul>
+        )}
+        {deployment.pausedAt && hosts.length > 0 && (
+          <div className="ruled mt-4 pt-4 text-sm">
+            <PausedNote slug={slug} deployment={deployment} />
+          </div>
         )}
         {deployment.state === 'ready' && hosts.length === 0 && (
           <p className="ruled mt-4 pt-4 text-sm text-muted">

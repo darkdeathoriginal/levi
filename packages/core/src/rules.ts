@@ -28,7 +28,19 @@ export interface DeploymentRef {
   /** Set when its branch or pull request was closed. */
   retiredAt: Date | null;
   target?: 'production' | 'preview';
+  /** Set while it is stopped because nobody uses it. The next visitor starts it. */
+  pausedAt?: Date | null;
 }
+
+/** Which versions stop while nobody uses them. */
+export const PAUSE_CHOICES = ['previews', 'all', 'never'] as const;
+export type PauseChoice = (typeof PAUSE_CHOICES)[number];
+
+/** Files without a server need almost no memory, so they always stay. */
+export const mayPause = (
+  project: { pause: PauseChoice; productionDeploymentId: string | null },
+  deployment: { id: string; kind: 'server' | 'static' | null },
+) => deployment.kind === 'server' && (project.pause === 'all' || (project.pause === 'previews' && deployment.id !== project.productionDeploymentId));
 
 export interface ProjectRef {
   productionBranch: string;

@@ -11,9 +11,12 @@ export class JobRunner {
   readonly #db: Db;
   readonly #notifier: Notifier;
   readonly #signal: AbortSignal;
+  /** Starts the app first if it is paused. */
+  readonly #wake: (deploymentId: string) => Promise<void>;
   readonly #running = new Set<string>();
 
-  constructor(config: Config, db: Db, notifier: Notifier, signal: AbortSignal) {
+  constructor(config: Config, db: Db, notifier: Notifier, signal: AbortSignal, wake: (deploymentId: string) => Promise<void>) {
+    this.#wake = wake;
     this.#config = config;
     this.#db = db;
     this.#notifier = notifier;
@@ -35,9 +38,12 @@ export class JobRunner {
 
   async #run({ job, project, run }: DueJob): Promise<void> {
     const live = project.productionDeploymentId ? await findDeployment(this.#db, project.productionDeploymentId) : undefined;
-    const error = live
-      ? await open(this.#config, live.id, job.path, readEnvSnapshot(this.#config.masterKey, live)[JOB_SECRET], this.#signal)
-      : 'the project has no live version yet';
+    const call = (id: string, secret: string | undefined) =>
+      this.#wake(id).then(
+        () => open(this.#config, id, job.path, secret, this.#signal),
+        () => 'the app was paused, and did not start',
+      );
+    const error = live ? await call(live.id, readEnvSnapshot(this.#config.masterKey, live)[JOB_SECRET]) : 'the project has no live version yet';
     // The next start of the worker notes this run as interrupted.
     if (this.#signal.aborted) return;
     await finishRun(this.#db, run, error);

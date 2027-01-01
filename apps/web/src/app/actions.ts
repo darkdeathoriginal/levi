@@ -1,6 +1,6 @@
 'use server';
 
-import { githubRepo, InputError } from '@levi/core';
+import { githubRepo, InputError, PAUSE_CHOICES } from '@levi/core';
 import {
   addDomain,
   addJob,
@@ -24,6 +24,7 @@ import {
   setAnalytics,
   setAutoPromote,
   setEnvVar,
+  setPause,
   setPreviewPassword,
   updateProject,
 } from '@levi/db';
@@ -182,6 +183,17 @@ export async function promoteAction(slug: string, deploymentId: string): Promise
   return finish(await attempt(async () => requestPromotion(server().db, (await projectBy(slug)).id, deploymentId)));
 }
 
+/** Starts a paused version without waiting for a visitor. */
+export async function startAction(slug: string, deploymentId: string): Promise<FormState> {
+  return finish(
+    await attempt(async () => {
+      const { db, wakeApp } = server();
+      if ((await findDeployment(db, deploymentId))?.projectId !== (await projectBy(slug)).id) throw new InputError('This deployment no longer exists');
+      if (!(await wakeApp(deploymentId, true, AbortSignal.timeout(180_000)))) throw new InputError('It did not start. The app logs may say why');
+    }),
+  );
+}
+
 export async function resumeAutoPromoteAction(slug: string): Promise<FormState> {
   return finish(await attempt(async () => setAutoPromote(server().db, (await projectBy(slug)).id, true)));
 }
@@ -250,6 +262,15 @@ export async function savePreviewPasswordAction(slug: string, _: FormState, form
 
 export async function openPreviewsAction(slug: string): Promise<FormState> {
   return finish(await attempt(async () => setPreviewPassword(server().db, (await projectBy(slug)).id, null)));
+}
+
+export async function savePauseAction(slug: string, _: FormState, form: FormData): Promise<FormState> {
+  const state = await attempt(async () => {
+    const pause = PAUSE_CHOICES.find((choice) => choice === text(form, 'pause'));
+    if (!pause) throw new InputError('Choose what may be paused');
+    await setPause(server().db, (await projectBy(slug)).id, pause);
+  }, form);
+  return finish(state.error ? state : { saved: 'Saved' });
 }
 
 export async function deleteProjectAction(slug: string, _: FormState, form: FormData): Promise<FormState> {

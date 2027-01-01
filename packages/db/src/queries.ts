@@ -14,6 +14,7 @@ import {
   newDeploymentId,
   normalizeRootDir,
   parseFolders,
+  type PauseChoice,
   pausesAutoPromote,
   protectPassword,
   type RepoUrlOptions,
@@ -422,7 +423,7 @@ export async function canceledInProgress(db: Db): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-type DeploymentChanges = Partial<Pick<Deployment, 'commitSha' | 'commitMessage' | 'image' | 'kind' | 'error'>>;
+type DeploymentChanges = Partial<Pick<Deployment, 'commitSha' | 'commitMessage' | 'image' | 'kind' | 'error' | 'pausedAt'>>;
 
 export async function updateDeployment(db: Db, id: string, changes: DeploymentChanges): Promise<void> {
   await db.update(deployments).set(changes).where(eq(deployments.id, id));
@@ -546,6 +547,11 @@ export async function setAutoPromote(db: Db, projectId: string, autoPromote: boo
 export async function setPreviewPassword(db: Db, projectId: string, password: string | null): Promise<void> {
   const previewPassword = password === null ? null : await protectPassword(password);
   await db.update(projects).set({ previewPassword }).where(eq(projects.id, projectId));
+  await wakeWorker(db);
+}
+
+export async function setPause(db: Db, projectId: string, pause: PauseChoice): Promise<void> {
+  await db.update(projects).set({ pause }).where(eq(projects.id, projectId));
   await wakeWorker(db);
 }
 

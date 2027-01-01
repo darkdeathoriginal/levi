@@ -24,6 +24,8 @@ Levi is for code that you trust: your own, or that of your team.
 - **Previews are public** to anyone with the address, unless the project has a preview password. Search engines are asked to
   leave them out. The password covers everything at a preview's address, but Cloudflare may still have files that it kept
   before you set it: purge its cache if they matter.
+- **Anyone who can open an app can start it when it is paused**, search engines included. A locked preview only starts after
+  the password.
 - **`infra/secrets/master.key` opens everything:** variables, the GitHub connection and the backups in Google Drive. Keep a
   copy in a safe place, and show it to nobody.
 

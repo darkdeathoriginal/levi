@@ -8,6 +8,7 @@ import {
   imagesToKeep,
   liveHost,
   isFinished,
+  mayPause,
   parseDomain,
   pausesAutoPromote,
   renderRoutes,
@@ -178,6 +179,26 @@ describe('routes', () => {
     expect(renderRoutes([{ ...shop, domains, previewPassword: 'stored' }], options).revision).not.toBe(open.revision);
   });
 
+  it('sends visitors of a paused version past the dashboard, after the password', () => {
+    const pausedAt = new Date();
+    const deployments = [deployment(1, { pausedAt }), deployment(2), deployment(3, { branch: 'feature', pausedAt })];
+    const { http } = JSON.parse(renderRoutes([{ ...shop, previewPassword: 'stored', deployments }], options).content);
+    expect(http.routers['host-shop-apps-test']).toMatchObject({ service: 'app-d1', middlewares: ['wake-d1'] });
+    expect(http.routers['host-shop--git--feature-apps-test'].middlewares).toEqual(['noindex', 'uncached', 'password-shop', 'wake-d3']);
+    expect(http.routers['host-shop--git--main-apps-test'].middlewares).toEqual(['noindex', 'uncached', 'password-shop']);
+    expect(http.middlewares['wake-d3'].forwardAuth).toEqual({ address: 'http://web:3000/api/wake?deployment=d3', trustForwardHeader: false, authRequestHeaders: ['Accept'] });
+    // What checks an app and what runs its jobs never waits there.
+    for (const name of ['health-d1', 'job-d1']) expect(http.routers[name].middlewares).not.toContain('wake-d1');
+  });
+
+  it('pauses previews by default, the live version only if asked, and never plain files', () => {
+    const project = { pause: 'previews', productionDeploymentId: 'd1' } as const;
+    const server = (id: string) => ({ id, kind: 'server' }) as const;
+    expect([mayPause(project, server('d1')), mayPause(project, server('d2'))]).toEqual([false, true]);
+    expect([mayPause({ ...project, pause: 'all' }, server('d1')), mayPause({ ...project, pause: 'never' }, server('d2'))]).toEqual([true, false]);
+    expect(mayPause({ ...project, pause: 'all' }, { id: 'd2', kind: 'static' })).toBe(false);
+  });
+
   it('has an entrance to each live version for the worker only, which does not count as traffic', () => {
     const { http } = JSON.parse(renderRoutes([shop, { ...shop, slug: 'new', productionDeploymentId: null }], options).content);
     const health = Object.keys(http.routers).filter((r) => r.startsWith('health-'));
@@ -247,6 +268,6 @@ describe('routes', () => {
 
   it('always serves the dashboard, above any app', () => {
     const { http } = JSON.parse(renderRoutes([], options).content);
-    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`) && !PathPrefix(`/api/previews/check`)', priority: 10_000, entryPoints: ['websecure'] });
+    expect(http.routers['levi-dashboard']).toMatchObject({ rule: 'Host(`levi.test`) && !PathPrefix(`/api/previews/check`) && !PathPrefix(`/api/wake`)', priority: 10_000, entryPoints: ['websecure'] });
   });
 });

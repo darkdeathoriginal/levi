@@ -1,8 +1,9 @@
 'use client';
 
+import type { PauseChoice } from '@levi/core';
 import { useActionState, useEffect, useState } from 'react';
 import { BuildFields, Field, FormMessage } from '../../../../../components/fields.tsx';
-import { addDomainAction, addJobAction, deleteProjectAction, type FormState, saveEnvAction, savePreviewPasswordAction, updateProjectAction } from '../../../../actions.ts';
+import { addDomainAction, addJobAction, deleteProjectAction, type FormState, saveEnvAction, savePauseAction, savePreviewPasswordAction, updateProjectAction } from '../../../../actions.ts';
 
 export function EnvForm({ slug }: { slug: string }) {
   const [state, submit, busy] = useActionState<FormState, FormData>(saveEnvAction.bind(null, slug), {});
@@ -65,6 +66,27 @@ export function PreviewPasswordForm({ slug, locked }: { slug: string; locked: bo
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className="button button-primary" disabled={busy}>
           {busy ? 'Saving…' : locked ? 'Change password' : 'Turn on'}
+        </button>
+        <FormMessage state={state} />
+      </div>
+    </form>
+  );
+}
+
+export function PauseForm({ slug, pause }: { slug: string; pause: PauseChoice }) {
+  const [state, submit, busy] = useActionState<FormState, FormData>(savePauseAction.bind(null, slug), {});
+  return (
+    <form action={submit} className="grid gap-3 p-5">
+      <Field label="Pause">
+        <select key={pause} className="input max-w-sm" name="pause" defaultValue={pause}>
+          <option value="previews">Previews only</option>
+          <option value="all">Previews and the live version</option>
+          <option value="never">Nothing</option>
+        </select>
+      </Field>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="button button-primary" disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
         </button>
         <FormMessage state={state} />
       </div>

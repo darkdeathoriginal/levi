@@ -4,6 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Config } from './config.ts';
 import type { Containers } from './containers.ts';
+import type { Control } from './control.ts';
 
 export const DATABASE_PORT = 3001;
 const MAX_REQUEST = 100_000;
@@ -21,16 +22,21 @@ async function body(request: IncomingMessage): Promise<string> {
 }
 
 /**
- * Lets the dashboard look into the SQLite files of apps. The rows go straight to it and are not kept anywhere.
+ * Lets the dashboard look into the SQLite files of apps, and start a paused app. The rows go straight to it and are
+ * not kept anywhere.
  * Only services on the "control" network can reach this, and only the dashboard knows the token.
  */
-export function serveDatabases(config: Config, db: Db, containers: Containers): Server {
+export function serveDashboard(config: Config, db: Db, containers: Containers, control: Control): Server {
   const expected = Buffer.from(`Bearer ${databaseToken(config.masterKey)}`);
   let readers = 0;
 
   async function answer(request: IncomingMessage): Promise<{ status: number; content: unknown }> {
     const given = Buffer.from(request.headers.authorization ?? '');
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { status: 401, content: { error: 'Not allowed' } };
+    if (request.method === 'POST' && request.url === '/wake') {
+      const { deploymentId, forGood } = JSON.parse(await body(request)) as { deploymentId: string; forGood: boolean };
+      return (forGood ? control.wakeForGood(deploymentId) : control.wake(deploymentId)).then(() => ({ status: 200, content: {} }), () => ({ status: 503, content: { error: 'It did not start' } }));
+    }
     if (request.method !== 'POST' || request.url !== '/database') return { status: 404, content: { error: 'Not found' } };
     const query = JSON.parse(await body(request)) as DatabaseQuery;
     const project = await findProjectById(db, query.projectId);

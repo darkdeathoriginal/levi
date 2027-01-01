@@ -21,7 +21,16 @@ export function StateDot({ state, named }: { state: DeploymentState; named?: boo
   );
 }
 
-export function StateBadge({ state }: { state: DeploymentState }) {
+/** A paused version works, but waits for its next visitor. */
+export function StateBadge({ state, paused }: { state: DeploymentState; paused?: boolean }) {
+  if (paused && state === 'ready') {
+    return (
+      <span className="inline-flex items-center gap-2 whitespace-nowrap">
+        <span aria-hidden className="size-2 shrink-0 rounded-full border border-good" />
+        Paused
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
       <StateDot state={state} />

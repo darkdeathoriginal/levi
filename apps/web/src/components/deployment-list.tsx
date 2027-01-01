@@ -51,7 +51,7 @@ export async function DeploymentList({ rows, withProject }: Props) {
                 </p>
               </div>
               <p>
-                <StateBadge state={d.state} />
+                <StateBadge state={d.state} paused={d.pausedAt !== null} />
                 {d.finishedAt && d.startedAt && <span className="ml-2 text-muted sm:ml-4 sm:block">{duration(d.startedAt, d.finishedAt)}</span>}
               </p>
               <p className="text-muted">

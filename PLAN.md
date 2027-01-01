@@ -76,6 +76,7 @@ Standalone output is switched on with `NEXT_PRIVATE_STANDALONE=1`, so users don'
 - **App files are read in isolation.** The dashboard asks the worker for a page of a SQLite table. The worker reads it in a container without a network that only has the app's folders, opens it read-only and stops after 4 seconds. Nothing is kept.
 - **Visitors stay unknown.** A visitor's code is made from the IP address, the browser and a random key. The key is deleted after the day and is in no backup, so a code cannot be traced back. The dashboard receives page views, because the worker controls Docker and should not be reachable from outside. Traefik lets only two exact paths of it through at the addresses of apps.
 - **Checks are not visitors.** The worker asks each live app once a minute whether it is well. It uses an entrance of Traefik that only the `control` network reaches, with a service of its own, so these requests are not in the metrics.
+- **Paused is not stopped.** A paused version keeps its container and its routes. Traefik asks the dashboard before each request to it, the dashboard has the worker start it, and then Traefik sends the request on. So forms, uploads and WebSockets need nothing special, and visitors never reach the worker. Before an app stops, its routes change first; whoever came at the last moment is noticed after that, and the app goes on.
 - **Slow builds must not win.** A deployment goes live only if it is newer than the current one.
 - **Rollback sticks.** After a rollback, automatic promotion pauses until someone turns it back on. Otherwise the next push undoes it.
 - **Env vars are snapshotted per deployment.** `NEXT_PUBLIC_*` values are baked in at build time, so changing one needs a redeploy, and the UI says so.
@@ -155,6 +156,7 @@ Each phase ends with something you can use.
 - **Unit:** detection, naming, state changes, "newest wins", rollback pause, encryption.
 - **Integration (real Docker):** build and run every fixture; check an SSR page, a static asset, an API route, image optimisation and a client-side route refresh.
 - **Stored data:** switch, fail, roll back and kill the worker mid-switch; the data stays and two versions never use it at once.
+- **Pausing:** visit, upload, open a WebSocket and run a job while an app is paused, and visit without a break while it is being paused; expect no failed requests.
 - **Zero downtime:** send constant requests during a deploy and a rollback; expect no failed requests.
 - **Recovery:** kill the worker mid-build and reboot the host; the state must settle correctly.
 - **Security:** secrets absent from `docker history` and image files; an app container cannot reach Postgres; unsigned webhooks are rejected; hostile branch names do nothing.

@@ -28,9 +28,10 @@ export interface RouteFile {
 
 /** Every public hostname and the deployment behind it. If two ever collide, a project's own name wins, then a domain. */
 export function hostnames(projects: readonly RoutedProject[], domain: string) {
-  const hosts = new Map<string, { deploymentId: string; production: boolean; lockedBy?: string }>();
+  const hosts = new Map<string, { deploymentId: string; production: boolean; lockedBy?: string; paused?: true }>();
+  const paused = new Set(projects.flatMap((p) => p.deployments.filter((d) => d.pausedAt).map((d) => d.id)));
   const add = (host: string, deploymentId: string, production: boolean, lockedBy?: string) => {
-    if (!hosts.has(host)) hosts.set(host, { deploymentId, production, lockedBy });
+    if (!hosts.has(host)) hosts.set(host, { deploymentId, production, lockedBy, ...(paused.has(deploymentId) ? { paused: true } : {}) });
   };
   const live = projects.map((p) => ({ ...p, wanted: wantedDeployments(p.deployments, p.productionDeploymentId, !!p.storage?.length) }));
   const running = live.filter((p) => p.wanted.some((d) => d.id === p.productionDeploymentId));
@@ -65,6 +66,9 @@ export interface RouteOptions {
 export const DOMAIN_CHECK_PATH = '/.well-known/levi-domain';
 export const DOMAIN_CHECK_HEADER = 'X-Levi-Domain';
 
+/** The proxy asks the dashboard here before it sends someone to a paused app. The answer comes once the app runs. */
+export const WAKE_PATH = '/api/wake';
+
 /** Different names never get the same key: a label cannot start or end with a dash. */
 const routerKey = (host: string) => host.replaceAll('-', '--').replaceAll('.', '-');
 
@@ -85,8 +89,8 @@ export function renderRoutes(
   const routers: Record<string, unknown> = {
     // A high priority, so no app can ever take the dashboard's address.
     'levi-dashboard': {
-      // Only the proxy itself asks the last one, and not through this route. It would tell strangers which projects exist.
-      rule: `Host(\`${dashboard.host}\`) && !PathPrefix(\`${PREVIEW_CHECK_PATH}\`)`,
+      // Only the proxy itself asks these two, and not through this route. They would tell strangers which projects exist.
+      rule: `Host(\`${dashboard.host}\`) && !PathPrefix(\`${PREVIEW_CHECK_PATH}\`) && !PathPrefix(\`${WAKE_PATH}\`)`,
       entryPoints: [entryPoint],
       service: 'levi-dashboard',
       priority: 10_000,
@@ -128,7 +132,7 @@ export function renderRoutes(
     'domain-check': { headers: { customResponseHeaders: { [DOMAIN_CHECK_HEADER]: domainToken } } },
   };
   const hosts = hostnames(projects, domain);
-  for (const [host, { deploymentId, production, lockedBy }] of [...hosts].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  for (const [host, { deploymentId, production, lockedBy, paused }] of [...hosts].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const service = `app-${deploymentId}`;
     if (lockedBy) {
       // Without an answer from the dashboard, nobody gets in.
@@ -140,17 +144,26 @@ export function renderRoutes(
         },
       };
     }
+    if (paused) {
+      middlewares[`wake-${deploymentId}`] = {
+        forwardAuth: { address: `${dashboard.url}${WAKE_PATH}?deployment=${deploymentId}`, trustForwardHeader: false, authRequestHeaders: ['Accept'] },
+      };
+    }
+    // The password comes first, so that strangers cannot start a locked preview.
+    const steps = [...(production ? [] : ['noindex']), ...(lockedBy ? ['uncached', `password-${lockedBy}`] : []), ...(paused ? [`wake-${deploymentId}`] : [])];
     routers[`host-${routerKey(host)}`] = {
       rule: `Host(\`${host}\`)`,
       entryPoints: [entryPoint],
       service,
-      ...(production ? {} : { middlewares: ['noindex', ...(lockedBy ? ['uncached', `password-${lockedBy}`] : [])] }),
+      ...(steps.length ? { middlewares: steps } : {}),
       ...certificate(host),
     };
     services[service] = {
       loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }] },
     };
   }
+  // No connection of these stays open afterwards, because that would look as if someone used the app.
+  const serversTransports = { once: { maxIdleConnsPerHost: -1 } };
   // Services of their own, so that these questions and jobs do not count as requests of visitors.
   for (const p of projects) {
     const deploymentId = hosts.get(productionHost(p.slug, domain))?.deploymentId;
@@ -158,7 +171,7 @@ export function renderRoutes(
     const name = `health-${deploymentId}`;
     routers[name] = { rule: `Host(\`${healthHost(deploymentId)}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: name, middlewares: ['health'] };
     services[name] = {
-      loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }], passHostHeader: false },
+      loadBalancer: { servers: [{ url: `http://${containerName(deploymentId)}:${APP_PORT}` }], passHostHeader: false, serversTransport: 'once' },
     };
     const job = `job-${deploymentId}`;
     const { host, protocol } = new URL(publicUrl(dashboardUrl, liveHost(p.slug, domain, p.domains)));
@@ -169,5 +182,5 @@ export function renderRoutes(
   const revision = createHash('sha256').update(JSON.stringify([routers, services, middlewares])).digest('hex').slice(0, 16);
   const probeHost = `rev-${revision}.levi.invalid`;
   routers['levi-revision'] = { rule: `Host(\`${probeHost}\`)`, entryPoints: [PROBE_ENTRY_POINT], service: 'noop@internal' };
-  return { revision, probeHost, content: `${JSON.stringify({ http: { routers, services, middlewares } }, null, 2)}\n` };
+  return { revision, probeHost, content: `${JSON.stringify({ http: { routers, services, middlewares, serversTransports } }, null, 2)}\n` };
 }

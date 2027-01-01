@@ -1,4 +1,4 @@
-import { DEPLOYMENT_STATES } from '@levi/core';
+import { DEPLOYMENT_STATES, PAUSE_CHOICES } from '@levi/core';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -42,6 +42,8 @@ export const projects = pgTable('projects', {
   analytics: boolean('analytics').notNull().default(false),
   /** What proves the password of the previews, never the password itself. Without it, they are open to everyone. */
   previewPassword: text('preview_password'),
+  /** Which versions stop while nobody uses them. */
+  pause: text('pause', { enum: PAUSE_CHOICES }).notNull().default('previews'),
   /** What is live. Promote and rollback only move this. */
   productionDeploymentId: text('production_deployment_id').references((): AnyPgColumn => deployments.id, {
     onDelete: 'set null',
@@ -78,6 +80,8 @@ export const deployments = pgTable(
     forkPull: integer('fork_pull'),
     /** Set when the branch or pull request was closed, so this no longer needs to run. */
     retiredAt: time('retired_at'),
+    /** Set while it is stopped because nobody uses it. The next visitor starts it. */
+    pausedAt: time('paused_at'),
     githubDeploymentId: bigint('github_deployment_id', { mode: 'number' }),
     /** The last state that GitHub was told. */
     githubState: text('github_state'),

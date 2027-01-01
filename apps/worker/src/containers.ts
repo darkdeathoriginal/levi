@@ -330,6 +330,32 @@ export class Containers {
     return { cpuSeconds: stats.cpu_stats.cpu_usage.total_usage / 1e9, memory: Math.max(0, usage - reclaimable), memoryLimit: limit };
   }
 
+  /** Stops an app, but keeps its container. Docker does not start it again by itself. */
+  async pause(deploymentId: string): Promise<void> {
+    await this.#stop(this.#docker.getContainer(containerName(deploymentId)));
+  }
+
+  /** Starts a paused app again and waits until it answers. False if its container is gone. */
+  async resume(spec: AppSpec, signal: AbortSignal): Promise<boolean> {
+    const container = this.#docker.getContainer(containerName(spec.deploymentId));
+    try {
+      await container.start();
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      if ((error as { statusCode?: number }).statusCode !== 304) throw error; // 304: it runs already
+    }
+    await this.#waitUntilHealthy(container, spec, signal);
+    return true;
+  }
+
+  /** Whether someone is connected to the app, also without sending anything, as with a WebSocket. */
+  async hasVisitors(deploymentId: string): Promise<boolean> {
+    const { output } = await this.#run(this.#docker.getContainer(containerName(deploymentId)), ['cat', '/proc/net/tcp', '/proc/net/tcp6']);
+    const port = APP_PORT.toString(16).toUpperCase().padStart(4, '0');
+    // Columns: number, own address, other address, state. 01 is an open connection.
+    return new RegExp(`^\\s*\\d+: [0-9A-F]+:${port} [0-9A-F]+:[0-9A-F]{4} 01 `, 'm').test(output);
+  }
+
   /** Stops with a grace period, then removes. Does nothing if it is already gone. */
   async remove(idOrName: string): Promise<void> {
     const container = this.#docker.getContainer(idOrName);
@@ -345,13 +371,16 @@ export class Containers {
   }
 
   async #stopAndRemove(container: Docker.Container): Promise<void> {
-    try {
-      await container.stop({ t: 10 });
-    } catch (error) {
-      if (isNotFound(error)) return;
-      if ((error as { statusCode?: number }).statusCode !== 304) throw error; // 304: already stopped
-    }
-    await container.remove({ force: true });
+    await this.#stop(container);
+    await container.remove({ force: true }).catch((error: unknown) => {
+      if (!isNotFound(error)) throw error;
+    });
+  }
+
+  async #stop(container: Docker.Container): Promise<void> {
+    await container.stop({ t: 10 }).catch((error: { statusCode?: number }) => {
+      if (error.statusCode !== 304 && !isNotFound(error)) throw error; // 304: already stopped
+    });
   }
 
   async removeImage(tag: string): Promise<void> {

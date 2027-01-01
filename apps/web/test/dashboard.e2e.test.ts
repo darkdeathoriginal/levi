@@ -159,14 +159,15 @@ it('continues a log after the last part that was seen', async () => {
 it('changes a variable, without ever showing a value', async () => {
   await page.goto(`${projectUrl}/settings`);
   expect(await page.content()).not.toContain('do-not-show-42');
+  const variables = page.getByRole('region', { name: 'Environment variables' });
   await page.getByLabel('Name', { exact: true }).fill('BAD-NAME');
-  await page.getByRole('button', { name: 'Save' }).first().click();
+  await variables.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('alert').getByText('Invalid environment variable name').waitFor();
 
   await page.getByLabel('Name', { exact: true }).fill('VITE_LABEL');
   await page.getByLabel('Value').fill('second one');
   await page.getByRole('checkbox', { name: 'Preview' }).uncheck();
-  await page.getByRole('button', { name: 'Save' }).first().click();
+  await variables.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('status').getByText('Saved 1 variable').waitFor();
   expect(await page.content()).not.toContain('first one');
 

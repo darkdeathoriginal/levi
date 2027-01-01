@@ -57,9 +57,24 @@ function create() {
     return (await response.json()) as DatabaseView;
   }
 
+  /** Starts a paused app. Returns whether it runs. "forGood" also waits until nothing says "paused" any more. */
+  async function wakeApp(deploymentId: string, forGood: boolean, signal: AbortSignal): Promise<boolean> {
+    const response = await fetch(`${required('LEVI_WORKER_URL')}/wake`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${databaseToken(masterKey)}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ deploymentId, forGood }),
+      cache: 'no-store',
+      signal,
+    });
+    return response.ok;
+  }
+
   return {
     db,
     readDatabase,
+    wakeApp,
+    /** How long nobody may use an app before the worker pauses it. */
+    pauseMinutes: Math.max(1, Math.round(Number(process.env.LEVI_PAUSE_AFTER_SECONDS || 1_800) / 60)),
     masterKey,
     dashboardUrl,
     githubUrl,

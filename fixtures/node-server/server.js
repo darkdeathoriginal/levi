@@ -31,6 +31,8 @@ const server = http.createServer((request, response) => {
     response.setHeader('location', '/');
     return setTimeout(() => response.end('done'), Number(searchParams.get('ms') ?? 0));
   }
+  // Gives back what was sent, to see that it arrived.
+  if (pathname === '/echo') return request.pipe(response);
   if (pathname === '/jobs') return response.end(JSON.stringify(jobs));
   if (request.url === '/visit') db.exec("insert into visits values ('now')");
   response.setHeader('content-type', 'application/json');

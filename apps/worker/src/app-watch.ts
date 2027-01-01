@@ -29,7 +29,8 @@ export class AppWatch {
     const known = new Map((await listAlerts(this.#db)).filter((a) => a.id.startsWith(PREFIX)).map((a) => [a.id, a.message]));
     const live = (await loadEverything(this.#db)).flatMap((project) => {
       const deployment = project.deployments.find((d) => d.id === project.productionDeploymentId);
-      return deployment && !project.deletedAt ? [{ project, deployment }] : [];
+      // A paused one does not answer, and should not be started by this.
+      return deployment && !deployment.pausedAt && !project.deletedAt ? [{ project, deployment }] : [];
     });
     const restarts = await this.#containers.restarts(live.map((l) => l.deployment.id));
     const answers = await Promise.all(

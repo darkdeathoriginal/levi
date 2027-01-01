@@ -10,11 +10,12 @@ import { loadConfig } from './config.ts';
 import { Containers } from './containers.ts';
 import { Control } from './control.ts';
 import { announceFailure, deploy } from './deploy.ts';
-import { serveDatabases } from './database-server.ts';
+import { serveDashboard } from './database-server.ts';
 import { DomainCheck } from './domains.ts';
 import { GithubSync } from './github.ts';
 import { JobRunner } from './jobs.ts';
 import { Notifier } from './notifier.ts';
+import { Pauser } from './pauser.ts';
 import { ServerHealth } from './server-health.ts';
 import { Telemetry } from './telemetry.ts';
 
@@ -64,7 +65,11 @@ const builder = new Builder(config, signal);
 const notifier = new Notifier(config, signal);
 const health = new ServerHealth(config, db, containers, builder, notifier, signal);
 const appWatch = new AppWatch(config, db, containers, notifier);
-const jobs = new JobRunner(config, db, notifier, signal);
+const pauser = new Pauser(config, db, containers, control);
+const jobs = new JobRunner(config, db, notifier, signal, async (id) => {
+  await control.wake(id);
+  pauser.touch(id);
+});
 for (const d of interrupted.failed) {
   const project = await findProjectById(db, d.projectId);
   if (project) announceFailure(notifier, config, project, d, d.error);
@@ -154,6 +159,10 @@ const measuring = keepRunning('Measurements', async () => {
   await telemetry.measure();
   await next;
 });
+const pausing = keepRunning('Pausing', async () => {
+  await pauser.step();
+  await sleep(Math.min(60_000, config.pauseAfterMs / 4), undefined, { signal });
+});
 const builders = Array.from({ length: config.buildSlots }, (_, slot) =>
   keepRunning(`Build slot ${slot + 1}`, async () => {
     const next = idle(10_000);
@@ -170,13 +179,13 @@ for (const name of ['SIGTERM', 'SIGINT'] as const) {
   });
 }
 
-const databases = serveDatabases(config, db, containers);
+const dashboardServer = serveDashboard(config, db, containers, control);
 
 await writeFile(READY_FILE, '');
 console.log(`Worker ready: ${config.buildSlots} build slot(s), apps at *.${config.domain}`);
 
-await Promise.all([reconciling, canceling, syncing, connecting, scheduling, checking, looking, watching, following, measuring, ...builders]);
-databases.close();
+await Promise.all([reconciling, canceling, syncing, connecting, scheduling, checking, looking, watching, following, measuring, pausing, ...builders]);
+dashboardServer.close();
 session.release(true);
 await pool.end();
 process.exit(0);

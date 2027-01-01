@@ -20,7 +20,8 @@ case $command in
       found=1
       size=$(with_data "$volume" --entrypoint du "$tools" -sh /data </dev/null | cut -f1)
       used=no
-      [ -z "$(docker ps --quiet --filter "volume=$volume")" ] || used=yes
+      # With --all, because a paused app needs its data too.
+      [ -z "$(docker ps --all --quiet --filter "volume=$volume")" ] || used=yes
       printf '%-20s %-24s %8s  %-8s %s\n' "$project" "$folder" "$size" "$used" "$volume"
     done 3< <(data_volumes)
     [ -n "$found" ] || echo "No app has a lasting folder yet. Set them in a project's settings, then deploy it."

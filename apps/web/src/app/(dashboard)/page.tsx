@@ -51,7 +51,7 @@ export default async function ProjectsPage() {
                 )}
               </p>
               <div className="text-right sm:text-left">
-                {latest && <StateBadge state={latest.state} />}
+                {latest && <StateBadge state={latest.state} paused={latest.pausedAt !== null} />}
                 {latest && <p className="text-[13px] text-muted">{timeAgo(latest.createdAt)}</p>}
               </div>
             </li>

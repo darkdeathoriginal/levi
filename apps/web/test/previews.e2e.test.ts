@@ -1,6 +1,6 @@
 import { createAuth } from '@levi/auth';
-import { branchHost, deploymentHost, PREVIEW_COOKIE, productionHost, UNLOCK_PATH } from '@levi/core';
-import { allowEmail, type Deployment, findProject, type Project, revokeEmail, setPreviewPassword, users } from '@levi/db';
+import { branchHost, containerName, deploymentHost, PREVIEW_COOKIE, productionHost, UNLOCK_PATH } from '@levi/core';
+import { allowEmail, type Deployment, findDeployment, findProject, type Project, revokeEmail, setPreviewPassword, updateDeployment, users } from '@levi/db';
 import { eq } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -227,4 +227,33 @@ it('asks everyone again after a change, and nobody once it is turned off', async
   expect((await get(preview)).status).toBe(200);
   await waitFor('the proxy to stop asking', async () => (await get(preview)).headers['cdn-cache-control'] === undefined);
   expect((await findProject(db, slug))!.previewPassword).toBeNull();
+});
+
+it('shows what is paused, starts it, and keeps what may be paused', async () => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(settingsUrl);
+  const region = page.getByRole('region', { name: 'Pause when nobody uses it' });
+  expect(await region.getByLabel('Pause').inputValue()).toBe('previews');
+  await region.getByLabel('Pause').selectOption('Previews and the live version');
+  await region.getByRole('button', { name: 'Save' }).click();
+  await region.getByText('Saved').waitFor();
+  expect((await findProject(db, slug))!.pause).toBe('all');
+  await page.reload();
+  expect(await region.getByLabel('Pause').inputValue()).toBe('all');
+
+  // As the worker does it after half an hour.
+  for (const d of [production, feature]) {
+    await docker('stop', containerName(d.id));
+    await updateDeployment(db, d.id, { pausedAt: new Date() });
+  }
+  for (const [path, d] of [[`/projects/${slug}`, production], [`/projects/${slug}/deployments/${feature.id}`, feature]] as const) {
+    await page.goto(stack.dashboardUrl + path);
+    await page.getByText('because nobody used it').waitFor();
+    if (process.env.LEVI_TEST_SHOTS) await page.screenshot({ path: `${process.env.LEVI_TEST_SHOTS}/paused-${d.branch}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Start now' }).click();
+    await page.getByText('because nobody used it').waitFor({ state: 'detached', timeout: 60_000 });
+    expect((await findDeployment(db, d.id))!.pausedAt).toBeNull();
+    expect(await docker('inspect', '--format', '{{.State.Running}}', containerName(d.id))).toBe('true');
+  }
+  expect(isApp(await get(live))).toBe(true);
 });

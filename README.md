@@ -105,6 +105,21 @@ last runs, and **Run now** tries a job at once.
   soon as Levi is back.
 - A new version replaces the old one after 10 seconds, and that also ends a job that is still running in it.
 
+## Pausing
+
+A preview stops after 30 minutes without visitors, which frees its memory. The next visitor starts it again, waits a few
+seconds, and then gets the page they asked for. Under **Pause when nobody uses it** in the project's settings you can have
+the live version pause as well, or nothing at all. The dashboard shows **Paused** and has a button to start it.
+
+- Someone with an open connection counts as a visitor, for example in a game with WebSockets.
+- A job starts a paused app first. Levi's own checks do not start it, and a paused app causes no alert.
+- Plain files, such as a Vite app, are never paused, because they need almost no memory.
+- Do not pause a live version that works on its own, such as a bot or a timer, or that keeps something only in memory.
+  Other services that call it, such as payment webhooks, have to wait for the start and may give up.
+- If the start takes longer than 20 seconds, visitors see a page that opens the app once it is ready.
+
+`LEVI_PAUSE_AFTER_SECONDS` in `infra/.env` changes the 30 minutes.
+
 ## Logs and metrics
 
 **Logs** shows what an app prints, a few seconds after it happens. Search finds text anywhere in a line, in any case. Lines
@@ -153,6 +168,7 @@ Put these in `infra/.env`, then run `pnpm stack:up` again.
 | `LEVI_ALERT_URL` | None | A Slack or Discord webhook for [alerts](SERVER.md#alerts) |
 | `LEVI_TELEGRAM_TOKEN`, `LEVI_TELEGRAM_CHAT` | None | The same for Telegram: the token of a bot, and the number of the chat |
 | `LEVI_ALERT_AFTER_SECONDS` | 120 | How long an app has to be down before Levi warns |
+| `LEVI_PAUSE_AFTER_SECONDS` | 1800 | How long nobody may use an app before it is [paused](#pausing) |
 | `LEVI_LOG_DAYS`, `LEVI_LOG_SPACE` | 7, 5GB | How long app logs are kept, and how much space they may use |
 | `LEVI_METRICS_DAYS` | 30 | How long metrics are kept |
 | `LEVI_ANALYTICS_DAYS` | 90 | How long page views are kept |
